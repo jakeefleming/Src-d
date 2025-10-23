@@ -1,9 +1,15 @@
-# Project Name
+# Src'd
 
-![Team Photo](Insert a Team Photo URL here)
-[*how?*](https://help.github.com/articles/about-readmes/#relative-links-and-image-paths-in-readme-files)
+![TeamPhoto](https://github.com/user-attachments/assets/ac2a091a-f2b9-4e88-8b07-b31d92c582f2)
 
-TODO: short project description, some sample screenshots or mockups
+By using AI to power company discovery and personalized outreach, Src’d automates the currently tedious and repetitive early stages of deal sourcing for LMM PE firms. Anticipated functionalities include:
+* Taking a client's background (ie, fund size, industry, etc) and ranking potential new targets for sourcing
+* Scraping conference lists (and eventually the web) to identify new targets the client hasn't heard of yet
+* Searching through employees at target companies and selecting the best candidates for outreach based on position, tenure, and mutual connections
+* Gathering contact information on identified candidates and automatically sending a personalized outreach based on user preferences
+* Providing a unified source for clients to track the stages of outreach across all target companies
+* Collecting data/analytics based on outreach success and continually improving product algorithms and AI models
+
 
 ## Architecture
 
@@ -18,7 +24,10 @@ TODO: how to get the project dev environment up and running, npm install etc
 TODO: how to deploy the project
 
 ## Authors
-
-TODO: list of authors
+* Samuel Alkire
+* Ansh Motiani
+* Jake Fleming
+* Caleb Ash
+* Oskar Magnusson
 
 ## Acknowledgments
