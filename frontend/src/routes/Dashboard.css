@@ -1,0 +1,28 @@
+.dashboard {
+  @apply min-h-screen bg-gray-50;
+}
+
+.dashboard-main {
+  @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8;
+}
+
+.dashboard-header {
+  @apply flex justify-between items-center mb-8;
+}
+
+.dashboard-title {
+  @apply text-3xl font-bold text-gray-900;
+}
+
+.dashboard-subtitle {
+  @apply text-gray-600 mt-1;
+}
+
+.dashboard-content {
+  @apply bg-white rounded-lg shadow-sm;
+}
+
+.loading {
+  @apply p-8 text-center text-gray-600;
+}
+
