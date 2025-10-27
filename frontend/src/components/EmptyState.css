@@ -1,0 +1,20 @@
+.empty-state {
+  @apply flex items-center justify-center min-h-[400px];
+}
+
+.empty-state-content {
+  @apply text-center max-w-md;
+}
+
+.empty-state-icon {
+  @apply mx-auto mb-4;
+}
+
+.empty-state-title {
+  @apply text-xl font-semibold text-gray-900 mb-2;
+}
+
+.empty-state-description {
+  @apply text-gray-600 mb-6;
+}
+

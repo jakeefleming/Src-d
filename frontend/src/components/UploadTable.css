@@ -1,0 +1,24 @@
+.upload-table-container {
+  @apply bg-white shadow-sm rounded-lg overflow-hidden;
+}
+
+.upload-table {
+  @apply min-w-full divide-y divide-gray-200;
+}
+
+.upload-table thead {
+  @apply bg-gray-50;
+}
+
+.upload-table th {
+  @apply px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider;
+}
+
+.upload-table td {
+  @apply px-6 py-4 whitespace-nowrap text-sm;
+}
+
+.upload-table tbody tr {
+  @apply hover:bg-gray-50;
+}
+
