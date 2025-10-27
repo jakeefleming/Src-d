@@ -26,7 +26,7 @@ function EmptyState() {
           Get started by uploading your first conference CSV
         </p>
         <Link to="/upload">
-          <Button>New Upload</Button>
+          <Button>Upload Your First CSV</Button>
         </Link>
       </div>
     </div>

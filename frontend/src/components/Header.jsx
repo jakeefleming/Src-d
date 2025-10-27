@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router-dom';
+import './Header.css';
 
 function Header() {
   const location = useLocation();
@@ -8,52 +9,45 @@ function Header() {
   };
 
   return (
-    <header className="bg-white shadow-sm border-b border-gray-200">
+    <header className="header shadow-lg border-b-2 border-gradient-to-r from-blue-500 to-purple-500">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          <div className="flex items-center">
-            <Link to="/" className="text-2xl font-bold text-gray-900">
+        <div className="flex justify-between items-center h-20">
+          <div className="flex items-center space-x-12">
+            <Link to="/" className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent hover:scale-105 transition-transform">
               Src'd
             </Link>
-            <nav className="ml-8 flex space-x-6">
+            <nav className="flex space-x-8">
               <Link
                 to="/"
-                className={`text-sm font-medium transition-colors ${
+                className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/') 
-                    ? 'text-blue-600 border-b-2 border-blue-600 pb-4' 
-                    : 'text-gray-700 hover:text-gray-900'
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
                 }`}
               >
                 Dashboard
               </Link>
               <Link
-                to="/upload"
-                className={`text-sm font-medium transition-colors ${
-                  isActive('/upload') 
-                    ? 'text-blue-600 border-b-2 border-blue-600 pb-4' 
-                    : 'text-gray-700 hover:text-gray-900'
+                to="/uploads"
+                className={`header-link text-sm font-semibold transition-colors ${
+                  isActive('/uploads') 
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
                 }`}
               >
-                Upload
+                Uploads
               </Link>
               <Link
                 to="/investor-profile"
-                className={`text-sm font-medium transition-colors ${
+                className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/investor-profile') 
-                    ? 'text-blue-600 border-b-2 border-blue-600 pb-4' 
-                    : 'text-gray-700 hover:text-gray-900'
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
                 }`}
               >
                 Investor Profile
               </Link>
             </nav>
-            <div className="ml-8">
-              <select className="text-sm border border-gray-300 rounded-md px-3 py-1 bg-white text-gray-700">
-                <option>Select Organization</option>
-                <option>Acme Capital</option>
-                <option>Vertex Ventures</option>
-              </select>
-            </div>
           </div>
         </div>
       </div>

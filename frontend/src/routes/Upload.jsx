@@ -68,8 +68,8 @@ function Upload() {
         status: 'uploaded',
       });
 
-      // Success - navigate back to dashboard
-      navigate('/');
+      // Success - navigate back to uploads page
+      navigate('/uploads');
     } catch (error) {
       setError('Failed to create upload. Please try again.');
       console.error('Upload error:', error);
