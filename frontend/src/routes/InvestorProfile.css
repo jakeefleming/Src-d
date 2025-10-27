@@ -1,260 +1,149 @@
 .investor-profile-page {
-  min-height: 100vh;
-  background-color: #f9fafb;
+  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.08) 0px, transparent 50%);
 }
 
 .investor-profile-main {
-  padding: 2rem 0;
+  @apply max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-16;
 }
 
 .investor-profile-container {
-  max-width: 4xl;
-  margin: 0 auto;
-  padding: 0 1rem;
+  @apply space-y-10;
 }
 
-.investor-profile-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 2rem;
-  flex-wrap: wrap;
-  gap: 1rem;
+.profile-hero {
+  @apply mb-12;
 }
 
-.investor-profile-title {
-  font-size: 2rem;
-  font-weight: 700;
-  color: #111827;
-  margin: 0;
+.profile-hero-title {
+  @apply text-5xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-4;
 }
 
-.investor-profile-subtitle {
-  color: #6b7280;
-  margin: 0.5rem 0 0 0;
-  font-size: 1rem;
+.profile-hero-subtitle {
+  @apply text-xl text-gray-700 max-w-2xl leading-relaxed;
 }
 
-.investor-profile-form {
-  background: white;
-  border-radius: 0.5rem;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06);
-  padding: 2rem;
+.profile-actions-header {
+  @apply mb-8 pb-6 border-b-2 border-gray-100;
 }
 
-.form-section {
-  margin-bottom: 2rem;
+.profile-form-container {
+  @apply bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl border border-white/50 p-10;
 }
 
-.form-section:last-of-type {
-  margin-bottom: 0;
+.profile-section {
+  @apply mb-10;
 }
 
-.form-section-title {
-  font-size: 1.25rem;
-  font-weight: 600;
-  color: #111827;
-  margin: 0 0 1.5rem 0;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid #e5e7eb;
+.profile-section:last-child {
+  @apply mb-0;
+}
+
+.section-title {
+  @apply text-2xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-8 pb-6 border-b-2 border-purple-200;
 }
 
 .form-group {
-  margin-bottom: 1.5rem;
-}
-
-.form-group:last-child {
-  margin-bottom: 0;
+  @apply mb-6;
 }
 
 .form-label {
-  display: block;
-  font-size: 1rem;
-  font-weight: 500;
-  color: #374151;
-  margin-bottom: 0.5rem;
+  @apply block text-sm font-bold text-gray-800 mb-3 uppercase tracking-wide;
 }
 
-.form-input {
-  width: 100%;
-  padding: 0.75rem;
-  border: 1px solid #d1d5db;
-  border-radius: 0.375rem;
-  font-size: 1.125rem;
-  color: #111827;
-  background-color: white;
-  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+.form-input,
+.form-textarea {
+  @apply w-full px-5 py-4 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder-gray-400 transition-all;
+  background: linear-gradient(white, white) padding-box,
+              linear-gradient(to right, rgba(59, 130, 246, 0.1), rgba(139, 92, 246, 0.1)) border-box;
 }
 
-.form-input:focus {
-  outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+.form-input:focus,
+.form-textarea:focus {
+  @apply outline-none border-blue-300;
 }
 
 .form-input:disabled {
-  background-color: transparent;
-  border: none;
-  color: #111827;
-  cursor: default;
-  padding: 0.5rem 0;
-  font-size: 1.125rem;
-  font-weight: 500;
+  @apply bg-gray-50 text-gray-500 cursor-not-allowed;
 }
 
-.form-input:disabled:focus {
-  box-shadow: none;
-}
-
-.dynamic-input-group {
-  display: flex;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.dynamic-input-group .form-input {
-  flex: 1;
-}
-
-.range-input-group {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-}
-
-.range-input-group .input-with-suffix {
-  flex: 1;
-}
-
-.range-separator {
-  color: #6b7280;
-  font-weight: 500;
-  white-space: nowrap;
-}
-
-.input-with-suffix {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.input-with-suffix .form-input {
-  padding-right: 2rem;
-}
-
-.input-suffix {
-  position: absolute;
-  right: 0.75rem;
-  color: #6b7280;
-  font-weight: 500;
-  pointer-events: none;
-  font-size: 1.125rem;
+.form-textarea {
+  @apply resize-none;
 }
 
 .form-display-value {
-  padding: 0.5rem 0;
-  font-size: 1.125rem;
-  font-weight: 500;
-  color: #111827;
-  min-height: 1.5rem;
+  @apply px-5 py-4 bg-gray-50 rounded-xl text-gray-700 border-2 border-gray-200;
 }
 
-.dynamic-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  min-height: 2rem;
+.input-with-suffix {
+  @apply relative;
 }
 
-.empty-list {
-  color: #9ca3af;
-  font-style: italic;
-  margin: 0;
-  padding: 0.5rem 0;
-  font-size: 1rem;
+.input-suffix {
+  @apply absolute right-4 top-1/2 transform -translate-y-1/2 text-gray-600 font-semibold pointer-events-none;
 }
 
-.dynamic-item {
-  display: inline-flex;
-  align-items: center;
-  background-color: #f3f4f6;
-  border: 1px solid #d1d5db;
-  border-radius: 0.375rem;
-  padding: 0.5rem 0.75rem;
-  font-size: 1rem;
-  color: #374151;
+.form-row {
+  @apply grid grid-cols-1 md:grid-cols-2 gap-6;
 }
 
-.dynamic-item-text {
-  margin-right: 0.5rem;
-}
-
-.dynamic-item-remove {
-  background: none;
-  border: none;
-  color: #6b7280;
-  cursor: pointer;
-  font-size: 1.25rem;
-  line-height: 1;
-  padding: 0;
-  margin-left: 0.25rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 1rem;
-  height: 1rem;
-  border-radius: 50%;
-  transition: background-color 0.15s ease-in-out, color 0.15s ease-in-out;
-}
-
-.dynamic-item-remove:hover {
-  background-color: #ef4444;
-  color: white;
+.profile-actions {
+  @apply flex justify-end pt-8 border-t-2 border-gray-100 mt-10;
 }
 
 .form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 1rem;
-  margin-top: 2rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid #e5e7eb;
+  @apply flex justify-end gap-4 pt-8 border-t-2 border-gray-100 mt-10;
 }
 
-/* Responsive design */
+.dynamic-input-group {
+  @apply flex gap-3 mb-4;
+}
+
+.dynamic-list {
+  @apply space-y-2 mb-6;
+}
+
+.dynamic-item {
+  @apply flex items-center justify-between px-4 py-3 bg-gradient-to-r from-blue-50 to-purple-50 rounded-lg border-2 border-purple-200;
+}
+
+.dynamic-item-text {
+  @apply text-gray-800 font-medium;
+}
+
+.dynamic-item-remove {
+  @apply w-6 h-6 flex items-center justify-center text-red-600 hover:text-red-800 hover:bg-red-50 rounded-full transition-all font-bold text-xl leading-none cursor-pointer;
+}
+
+.empty-list {
+  @apply text-gray-500 italic py-3 text-center bg-gray-50 rounded-lg border-2 border-gray-200;
+}
+
+.range-input-group {
+  @apply flex items-center gap-4;
+}
+
+.range-separator {
+  @apply text-gray-600 font-semibold;
+}
+
 @media (max-width: 768px) {
-  .investor-profile-container {
-    padding: 0 0.5rem;
-  }
-  
-  .investor-profile-header {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  
-  .investor-profile-form {
-    padding: 1rem;
-  }
-  
-  .dynamic-input-group {
-    flex-direction: column;
-  }
-  
   .range-input-group {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  
-  .range-input-group .input-with-suffix {
-    width: 100%;
+    @apply flex-col;
   }
   
   .range-separator {
-    text-align: center;
-    padding: 0.5rem 0;
+    @apply self-center;
   }
-  
-  .form-actions {
-    flex-direction: column;
-  }
+}
+
+.btn {
+  @apply inline-flex items-center px-8 py-4 rounded-xl font-bold transition-all duration-300 focus:outline-none focus:ring-4 focus:ring-offset-2 transform hover:scale-105 shadow-lg hover:shadow-xl;
+}
+
+.btn-save {
+  @apply bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700 focus:ring-blue-500;
 }
