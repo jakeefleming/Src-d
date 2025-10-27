@@ -1,21 +1,25 @@
 .upload-page {
-  @apply min-h-screen bg-gray-50;
+  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.08) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.08) 0px, transparent 50%);
 }
 
 .upload-main {
-  @apply max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-8;
+  @apply max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-16;
 }
 
 .upload-container {
-  @apply bg-white rounded-lg shadow-sm p-6;
+  @apply bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-10 border border-white/50;
 }
 
 .upload-title {
-  @apply text-2xl font-bold text-gray-900 mb-2;
+  @apply text-4xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-3;
 }
 
 .upload-subtitle {
-  @apply text-gray-600 mb-6;
+  @apply text-gray-700 text-lg mb-10;
 }
 
 .upload-form {
@@ -27,26 +31,25 @@
 }
 
 .upload-label {
-  @apply block text-sm font-medium text-gray-700;
+  @apply block text-sm font-bold text-gray-800 mb-3 uppercase tracking-wide;
 }
 
 .upload-input {
-  @apply block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100;
+  @apply block w-full text-sm text-gray-500 file:mr-4 file:py-4 file:px-8 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-gradient-to-r file:from-blue-600 file:to-purple-600 file:text-white hover:file:from-blue-700 hover:file:to-purple-700 file:cursor-pointer transition-all file:shadow-lg;
 }
 
 .upload-file-preview {
-  @apply mt-2 flex items-center gap-2 text-sm text-gray-700 p-3 bg-green-50 rounded-md;
+  @apply mt-4 flex items-center gap-4 text-sm p-5 bg-gradient-to-r from-green-50 to-emerald-50 border-2 border-green-300 rounded-xl shadow-sm;
 }
 
 .upload-file-name {
-  @apply font-medium;
+  @apply font-bold text-gray-900 text-lg;
 }
 
 .upload-error {
-  @apply text-sm text-red-600 mt-2;
+  @apply text-sm text-red-700 mt-3 p-4 bg-red-50 border-2 border-red-300 rounded-xl font-semibold;
 }
 
 .upload-actions {
-  @apply flex gap-3 justify-end;
+  @apply flex gap-4 justify-end pt-6 border-t border-gray-200 mt-8;
 }
-
