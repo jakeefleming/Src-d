@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import Dashboard from './routes/Dashboard';
 import Upload from './routes/Upload';
+import InvestorProfile from './routes/InvestorProfile';
 import './App.css';
 
 function App() {
@@ -9,6 +10,7 @@ function App() {
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/upload" element={<Upload />} />
+        <Route path="/investor-profile" element={<InvestorProfile />} />
       </Routes>
     </BrowserRouter>
   );
