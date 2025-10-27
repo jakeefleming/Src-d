@@ -18,8 +18,8 @@ TODO:  descriptions of code organization and tools and libraries used
 ## Setup
 Currently, do the following steps in the terminal to run the code:
 * cd into the frontend folder
-* npm install
-* npm run dev
+* run 'npm install'
+* run 'npm run dev'
 * CMD click on the link that pops up
 
 ## Deployment
