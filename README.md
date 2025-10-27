@@ -16,8 +16,11 @@ By using AI to power company discovery and personalized outreach, Src’d automa
 TODO:  descriptions of code organization and tools and libraries used
 
 ## Setup
-
-TODO: how to get the project dev environment up and running, npm install etc
+Currently, do the following steps in the terminal to run the code:
+* cd into the frontend folder
+* npm install
+* npm run dev
+* CMD click on the link that pops up
 
 ## Deployment
 
