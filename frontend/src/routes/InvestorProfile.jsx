@@ -148,22 +148,28 @@ function InvestorProfile() {
       <Header />
       <main className="investor-profile-main">
         <div className="investor-profile-container">
-          <div className="investor-profile-header">
-            <h1 className="investor-profile-title">Investor Profile</h1>
-            <p className="investor-profile-subtitle">
+          <div className="profile-hero">
+            <h1 className="profile-hero-title">Investor Profile</h1>
+            <p className="profile-hero-subtitle">
               Manage your company information and investment preferences
             </p>
-            {!isEditing && (
-              <Button onClick={() => setIsEditing(true)}>
-                Edit Profile
-              </Button>
-            )}
           </div>
 
-          <form className="investor-profile-form">
-            <div className="form-section">
-              <h2 className="form-section-title">Company Information</h2>
-              
+          <div className="profile-form-container">
+            {!isEditing && (
+              <div className="profile-actions-header">
+                <Button onClick={() => setIsEditing(true)}>
+                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                  </svg>
+                  Edit Profile
+                </Button>
+              </div>
+            )}
+
+            <div className="profile-section">
+              <h2 className="section-title">Company Information</h2>
+
               <div className="form-group">
                 <label htmlFor="companyName" className="form-label">
                   Company Name
@@ -180,20 +186,39 @@ function InvestorProfile() {
                 />
               </div>
 
-              <div className="form-group">
-                <label htmlFor="location" className="form-label">
-                  Location
-                </label>
-                <input
-                  id="location"
-                  name="location"
-                  type="text"
-                  value={formData.location}
-                  onChange={handleInputChange}
-                  disabled={!isEditing}
-                  className="form-input"
-                  placeholder="City, State"
-                />
+              <div className="form-row">
+                <div className="form-group">
+                  <label htmlFor="location" className="form-label">
+                    Location
+                  </label>
+                  <input
+                    id="location"
+                    name="location"
+                    type="text"
+                    value={formData.location}
+                    onChange={handleInputChange}
+                    disabled={!isEditing}
+                    className="form-input"
+                    placeholder="City, State"
+                  />
+                </div>
+
+                <div className="form-group">
+                  <label htmlFor="companyHeadcount" className="form-label">
+                    Company Headcount
+                  </label>
+                  <input
+                    id="companyHeadcount"
+                    name="companyHeadcount"
+                    type="number"
+                    value={formData.companyHeadcount}
+                    onChange={handleInputChange}
+                    disabled={!isEditing}
+                    className="form-input"
+                    placeholder="Enter number of employees"
+                    min="1"
+                  />
+                </div>
               </div>
 
               <div className="form-group">
@@ -225,23 +250,6 @@ function InvestorProfile() {
                   disabled={!isEditing}
                   className="form-input"
                   placeholder="https://www.example.com"
-                />
-              </div>
-
-              <div className="form-group">
-                <label htmlFor="companyHeadcount" className="form-label">
-                  Company Headcount
-                </label>
-                <input
-                  id="companyHeadcount"
-                  name="companyHeadcount"
-                  type="number"
-                  value={formData.companyHeadcount}
-                  onChange={handleInputChange}
-                  disabled={!isEditing}
-                  className="form-input"
-                  placeholder="Enter number of employees"
-                  min="1"
                 />
               </div>
 
@@ -278,9 +286,9 @@ function InvestorProfile() {
               </div>
             </div>
 
-            <div className="form-section">
-              <h2 className="form-section-title">Investment Preferences</h2>
-              
+            <div className="profile-section">
+              <h2 className="section-title">Investment Preferences</h2>
+
               <div className="form-group">
                 <label className="form-label">Industries of Interest</label>
                 {isEditing && (
@@ -412,9 +420,9 @@ function InvestorProfile() {
               </div>
             </div>
 
-            <div className="form-section">
-              <h2 className="form-section-title">Current Portfolio</h2>
-              
+            <div className="profile-section">
+              <h2 className="section-title">Current Portfolio</h2>
+
               <div className="form-group">
                 <label className="form-label">Current Assets</label>
                 {isEditing && (
@@ -513,7 +521,7 @@ function InvestorProfile() {
                 </Button>
               </div>
             )}
-          </form>
+          </div>
         </div>
       </main>
     </div>

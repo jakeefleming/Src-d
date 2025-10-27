@@ -1,5 +1,5 @@
 .upload-table-container {
-  @apply bg-white shadow-sm rounded-lg overflow-hidden;
+  @apply overflow-hidden;
 }
 
 .upload-table {
@@ -7,18 +7,18 @@
 }
 
 .upload-table thead {
-  @apply bg-gray-50;
+  @apply bg-gradient-to-r from-blue-500 via-purple-500 to-pink-500;
 }
 
 .upload-table th {
-  @apply px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider;
+  @apply px-6 py-5 text-left text-xs font-bold text-white uppercase tracking-wider;
 }
 
 .upload-table td {
-  @apply px-6 py-4 whitespace-nowrap text-sm;
+  @apply px-6 py-6 whitespace-nowrap text-sm bg-white;
 }
 
 .upload-table tbody tr {
-  @apply hover:bg-gray-50;
+  @apply hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-purple-50/50 transition-all;
 }
 
