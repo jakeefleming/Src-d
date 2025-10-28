@@ -17,6 +17,7 @@ TODO:  descriptions of code organization and tools and libraries used
 
 ## Setup
 Currently, do the following steps in the terminal to run the code:
+* Clone the repository
 * cd into the frontend folder
 * run 'npm install'
 * run 'npm run dev'

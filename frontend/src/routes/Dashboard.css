@@ -33,7 +33,7 @@
 }
 
 .dashboard-card {
-  @apply bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl border border-white/50 overflow-hidden transition-all hover:shadow-2xl hover:scale-105;
+  @apply bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl border border-white/50 overflow-hidden;
 }
 
 .thesis-card {
