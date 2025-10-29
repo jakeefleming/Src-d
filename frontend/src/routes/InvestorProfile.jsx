@@ -2,48 +2,21 @@ import { useState, useEffect } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import './InvestorProfile.css';
+import { useUserStore } from '../stores/userStore';
 
 function InvestorProfile() {
-  const [formData, setFormData] = useState({
-    companyName: '',
-    companyHeadcount: '',
-    totalCapital: '',
-    location: '',
-    contactEmail: '',
-    companyWebsite: '',
-    dealSizeMin: '',
-    dealSizeMax: '',
-    stageOfFocus: '',
-    holdingPeriod: '',
-    industries: [],
-    currentAssets: [],
-    recentExits: []
-  });
+  const { user, loading, error, isEditing, setEditing, loadUser, updateLocal, addToArray, removeFromArray, saveUser } = useUserStore();
   const [newIndustry, setNewIndustry] = useState('');
   const [newAsset, setNewAsset] = useState('');
   const [newExit, setNewExit] = useState('');
-  const [isEditing, setIsEditing] = useState(false);
-  const [saving, setSaving] = useState(false);
 
-  // Load saved data on component mount
   useEffect(() => {
-    const savedData = localStorage.getItem('investorProfile');
-    if (savedData) {
-      try {
-        const parsed = JSON.parse(savedData);
-        setFormData(parsed);
-      } catch (error) {
-        console.error('Failed to parse saved profile data:', error);
-      }
-    }
-  }, []);
+    loadUser();
+  }, [loadUser]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: value
-    }));
+    updateLocal(name, value);
   };
 
   // Helper functions for millions conversion
@@ -63,84 +36,51 @@ function InvestorProfile() {
   };
 
   const addIndustry = () => {
-    if (newIndustry.trim() && !formData.industries.includes(newIndustry.trim())) {
-      setFormData(prev => ({
-        ...prev,
-        industries: [...prev.industries, newIndustry.trim()]
-      }));
+    if (newIndustry.trim()) {
+      addToArray('industries', newIndustry.trim());
       setNewIndustry('');
     }
   };
 
   const removeIndustry = (industry) => {
-    setFormData(prev => ({
-      ...prev,
-      industries: prev.industries.filter(i => i !== industry)
-    }));
+    removeFromArray('industries', industry);
   };
 
   const addAsset = () => {
-    if (newAsset.trim() && !formData.currentAssets.includes(newAsset.trim())) {
-      setFormData(prev => ({
-        ...prev,
-        currentAssets: [...prev.currentAssets, newAsset.trim()]
-      }));
+    if (newAsset.trim()) {
+      addToArray('currentAssets', newAsset.trim());
       setNewAsset('');
     }
   };
 
   const removeAsset = (asset) => {
-    setFormData(prev => ({
-      ...prev,
-      currentAssets: prev.currentAssets.filter(a => a !== asset)
-    }));
+    removeFromArray('currentAssets', asset);
   };
 
   const addExit = () => {
-    if (newExit.trim() && !formData.recentExits.includes(newExit.trim())) {
-      setFormData(prev => ({
-        ...prev,
-        recentExits: [...prev.recentExits, newExit.trim()]
-      }));
+    if (newExit.trim()) {
+      addToArray('recentExits', newExit.trim());
       setNewExit('');
     }
   };
 
   const removeExit = (exit) => {
-    setFormData(prev => ({
-      ...prev,
-      recentExits: prev.recentExits.filter(e => e !== exit)
-    }));
+    removeFromArray('recentExits', exit);
   };
 
   const handleSave = async () => {
-    setSaving(true);
     try {
-      // Save to localStorage (in a real app, this would be an API call)
-      localStorage.setItem('investorProfile', JSON.stringify(formData));
-      setIsEditing(false);
-      // Show success message (you could add a toast notification here)
+      await saveUser();
       alert('Profile saved successfully!');
     } catch (error) {
-      console.error('Failed to save profile:', error);
+      console.error('Failed to save user', error);
       alert('Failed to save profile. Please try again.');
-    } finally {
-      setSaving(false);
     }
   };
 
   const handleCancel = () => {
-    // Reload from localStorage to revert changes
-    const savedData = localStorage.getItem('investorProfile');
-    if (savedData) {
-      try {
-        const parsed = JSON.parse(savedData);
-        setFormData(parsed);
-      } catch (error) {
-        console.error('Failed to parse saved profile data:', error);
-      }
-    }
-    setIsEditing(false);
+    loadUser();
+    setEditing(false);
   };
 
   return (
@@ -156,9 +96,14 @@ function InvestorProfile() {
           </div>
 
           <div className="profile-form-container">
+            {error && (
+              <div className="upload-error" style={{ marginBottom: '1rem' }}>
+                {error}
+              </div>
+            )}
             {!isEditing && (
               <div className="profile-actions-header">
-                <Button onClick={() => setIsEditing(true)}>
+                <Button onClick={() => setEditing(true)}>
                   <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
                   </svg>
@@ -178,7 +123,7 @@ function InvestorProfile() {
                   id="companyName"
                   name="companyName"
                   type="text"
-                  value={formData.companyName}
+                  value={user?.companyName || ''}
                   onChange={handleInputChange}
                   disabled={!isEditing}
                   className="form-input"
@@ -195,7 +140,7 @@ function InvestorProfile() {
                     id="location"
                     name="location"
                     type="text"
-                    value={formData.location}
+                  value={user?.location || ''}
                     onChange={handleInputChange}
                     disabled={!isEditing}
                     className="form-input"
@@ -211,7 +156,7 @@ function InvestorProfile() {
                     id="companyHeadcount"
                     name="companyHeadcount"
                     type="number"
-                    value={formData.companyHeadcount}
+                  value={user?.companyHeadcount || ''}
                     onChange={handleInputChange}
                     disabled={!isEditing}
                     className="form-input"
@@ -229,7 +174,7 @@ function InvestorProfile() {
                   id="contactEmail"
                   name="contactEmail"
                   type="email"
-                  value={formData.contactEmail}
+                  value={user?.contactEmail || ''}
                   onChange={handleInputChange}
                   disabled={!isEditing}
                   className="form-input"
@@ -245,7 +190,7 @@ function InvestorProfile() {
                   id="companyWebsite"
                   name="companyWebsite"
                   type="url"
-                  value={formData.companyWebsite}
+                  value={user?.companyWebsite || ''}
                   onChange={handleInputChange}
                   disabled={!isEditing}
                   className="form-input"
@@ -263,13 +208,10 @@ function InvestorProfile() {
                       id="totalCapital"
                       name="totalCapital"
                       type="number"
-                      value={parseMillions(formData.totalCapital)}
+                      value={parseMillions(user?.totalCapital || '')}
                       onChange={(e) => {
                         const value = e.target.value;
-                        setFormData(prev => ({
-                          ...prev,
-                          totalCapital: value ? `${value}M` : ''
-                        }));
+                        updateLocal('totalCapital', value ? `${value}M` : '');
                       }}
                       className="form-input"
                       placeholder="Enter amount"
@@ -280,7 +222,7 @@ function InvestorProfile() {
                   </div>
                 ) : (
                   <div className="form-display-value">
-                    {formData.totalCapital ? formatMillions(parseMillions(formData.totalCapital)) : 'Not specified'}
+                    {user?.totalCapital ? formatMillions(parseMillions(user.totalCapital)) : 'Not specified'}
                   </div>
                 )}
               </div>
@@ -307,10 +249,10 @@ function InvestorProfile() {
                   </div>
                 )}
                 <div className="dynamic-list">
-                  {formData.industries.length === 0 ? (
+                  {(!user?.industries || user.industries.length === 0) ? (
                     <p className="empty-list">No industries added yet</p>
                   ) : (
-                    formData.industries.map((industry, index) => (
+                    user.industries.map((industry, index) => (
                       <div key={index} className="dynamic-item">
                         <span className="dynamic-item-text">{industry}</span>
                         {isEditing && (
@@ -336,13 +278,10 @@ function InvestorProfile() {
                       <input
                         name="dealSizeMin"
                         type="number"
-                        value={parseMillions(formData.dealSizeMin)}
+                        value={parseMillions(user?.dealSizeMin || '')}
                         onChange={(e) => {
                           const value = e.target.value;
-                          setFormData(prev => ({
-                            ...prev,
-                            dealSizeMin: value ? `${value}M` : ''
-                          }));
+                          updateLocal('dealSizeMin', value ? `${value}M` : '');
                         }}
                         className="form-input"
                         placeholder="Min amount"
@@ -356,13 +295,10 @@ function InvestorProfile() {
                       <input
                         name="dealSizeMax"
                         type="number"
-                        value={parseMillions(formData.dealSizeMax)}
+                        value={parseMillions(user?.dealSizeMax || '')}
                         onChange={(e) => {
                           const value = e.target.value;
-                          setFormData(prev => ({
-                            ...prev,
-                            dealSizeMax: value ? `${value}M` : ''
-                          }));
+                          updateLocal('dealSizeMax', value ? `${value}M` : '');
                         }}
                         className="form-input"
                         placeholder="Max amount"
@@ -374,8 +310,8 @@ function InvestorProfile() {
                   </div>
                 ) : (
                   <div className="form-display-value">
-                    {formData.dealSizeMin || formData.dealSizeMax 
-                      ? `${formData.dealSizeMin ? formatMillions(parseMillions(formData.dealSizeMin)) : 'Not specified'} to ${formData.dealSizeMax ? formatMillions(parseMillions(formData.dealSizeMax)) : 'Not specified'}`
+                    {user?.dealSizeMin || user?.dealSizeMax 
+                      ? `${user?.dealSizeMin ? formatMillions(parseMillions(user.dealSizeMin)) : 'Not specified'} to ${user?.dealSizeMax ? formatMillions(parseMillions(user.dealSizeMax)) : 'Not specified'}`
                       : 'Not specified'
                     }
                   </div>
@@ -389,7 +325,7 @@ function InvestorProfile() {
                 <select
                   id="stageOfFocus"
                   name="stageOfFocus"
-                  value={formData.stageOfFocus}
+                  value={user?.stageOfFocus || ''}
                   onChange={handleInputChange}
                   disabled={!isEditing}
                   className="form-input"
@@ -411,7 +347,7 @@ function InvestorProfile() {
                   id="holdingPeriod"
                   name="holdingPeriod"
                   type="text"
-                  value={formData.holdingPeriod}
+                  value={user?.holdingPeriod || ''}
                   onChange={handleInputChange}
                   disabled={!isEditing}
                   className="form-input"
@@ -441,10 +377,10 @@ function InvestorProfile() {
                   </div>
                 )}
                 <div className="dynamic-list">
-                  {formData.currentAssets.length === 0 ? (
+                  {(!user?.currentAssets || user.currentAssets.length === 0) ? (
                     <p className="empty-list">No assets added yet</p>
                   ) : (
-                    formData.currentAssets.map((asset, index) => (
+                    user.currentAssets.map((asset, index) => (
                       <div key={index} className="dynamic-item">
                         <span className="dynamic-item-text">{asset}</span>
                         {isEditing && (
@@ -480,10 +416,10 @@ function InvestorProfile() {
                   </div>
                 )}
                 <div className="dynamic-list">
-                  {formData.recentExits.length === 0 ? (
+                  {(!user?.recentExits || user.recentExits.length === 0) ? (
                     <p className="empty-list">No exits added yet</p>
                   ) : (
-                    formData.recentExits.map((exit, index) => (
+                    user.recentExits.map((exit, index) => (
                       <div key={index} className="dynamic-item">
                         <span className="dynamic-item-text">{exit}</span>
                         {isEditing && (
@@ -508,16 +444,16 @@ function InvestorProfile() {
                   type="button"
                   variant="secondary"
                   onClick={handleCancel}
-                  disabled={saving}
+                  disabled={loading}
                 >
                   Cancel
                 </Button>
                 <Button
                   type="button"
                   onClick={handleSave}
-                  disabled={saving}
+                  disabled={loading}
                 >
-                  {saving ? 'Saving...' : 'Save Changes'}
+                  {loading ? 'Saving...' : 'Save Changes'}
                 </Button>
               </div>
             )}
