@@ -59,6 +59,14 @@ function Header() {
               </Link>
             </nav>
           </div>
+          <div className="flex items-center">
+            <Link
+              to="/login"
+              className="ml-8 px-4 py-2 rounded-full font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+            >
+              Login
+            </Link>
+          </div>
         </div>
       </div>
     </header>
