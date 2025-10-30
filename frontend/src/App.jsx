@@ -3,6 +3,7 @@ import Dashboard from './routes/Dashboard';
 import Uploads from './routes/Uploads';
 import Upload from './routes/Upload';
 import InvestorProfile from './routes/InvestorProfile';
+import Targets from './routes/Targets';
 import './App.css';
 
 function App() {
@@ -13,6 +14,7 @@ function App() {
         <Route path="/upload" element={<Upload />} />
         <Route path="/uploads" element={<Uploads />} />
         <Route path="/investor-profile" element={<InvestorProfile />} />
+        <Route path="/targets" element={<Targets />} />
       </Routes>
     </BrowserRouter>
   );
