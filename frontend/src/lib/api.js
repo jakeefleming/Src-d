@@ -1,4 +1,5 @@
 import { getUploads, addUpload, updateUpload } from './storage.js';
+import { companies } from './companies.js';
 
 /**
  * Mock API functions - will be replaced with real API calls later
@@ -42,6 +43,25 @@ export async function updateUploadStatus(id, updates) {
   await new Promise(resolve => setTimeout(resolve, 150));
   
   return updateUpload(id, updates);
+}
+
+/**
+ * Fetch AI-identified target companies (mock)
+ * @returns {Promise<Array<{
+ *  id: number,
+ *  name: string,
+ *  industry: string,
+ *  location: string,
+ *  headcount: number,
+ *  score: number,
+ *  description: string,
+ *  featured: boolean
+ * }>>}
+ */
+export async function fetchTargets() {
+  // Simulate network delay
+  await new Promise(resolve => setTimeout(resolve, 120));
+  return companies;
 }
 
 export {};

@@ -17,6 +17,7 @@ TODO:  descriptions of code organization and tools and libraries used
 
 ## Setup
 Currently, do the following steps in the terminal to run the code:
+* Clone the repository
 * cd into the frontend folder
 * run 'npm install'
 * run 'npm run dev'
@@ -34,3 +35,4 @@ TODO: how to deploy the project
 * Oskar Magnusson
 
 ## Acknowledgments
+All files in this repository were written with help from Cursor and ChatGPT. We have taken the time to understand the code and tech stack in our process of researching and testing the application.
