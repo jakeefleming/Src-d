@@ -48,7 +48,7 @@ function Dashboard() {
               <div className="card-header">
                 <h2 className="card-title">AI Suggestions</h2>
                 <p className="card-description">
-                  Get intelligent recommendations based on your thesis
+                  Get intelligent recommendations
                 </p>
               </div>
               <div className="card-body">
