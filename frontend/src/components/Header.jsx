@@ -28,6 +28,16 @@ function Header() {
                 Dashboard
               </Link>
               <Link
+                to="/targets"
+                className={`header-link text-sm font-semibold transition-colors ${
+                  isActive('/targets') 
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
+                }`}
+              >
+                Top Targets
+              </Link>
+              <Link
                 to="/uploads"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/uploads') 
