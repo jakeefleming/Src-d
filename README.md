@@ -13,11 +13,24 @@ By using AI to power company discovery and personalized outreach, Src’d automa
 
 ## Architecture
 
-TODO:  descriptions of code organization and tools and libraries used
+Monorepo with separate frontend and backend apps.
+
+- Frontend: React + Vite, JavaScript, Tailwind CSS, Zustand for client state
+  - Routes: Dashboard, Uploads, Upload, Investor Profile
+  - Mocked uploads (localStorage) for CSV flow (to be moved to API later)
+  - Investor Profile uses backend via `/api/users`
+
+- Backend: Node.js + Express + MongoDB (Mongoose)
+  - Routes: `/api/health`, `/api/users`
+  - Models/Controllers: `User` (matches Investor Profile fields)
+  - CORS + morgan logging; `.env` for config
 
 ## Setup
 Currently, do the following steps in the terminal to run the code:
 * Clone the repository
+* cd into the backend folder
+* run 'npm install'
+* run 'npm start'
 * cd into the frontend folder
 * run 'npm install'
 * run 'npm run dev'
@@ -25,7 +38,10 @@ Currently, do the following steps in the terminal to run the code:
 
 ## Deployment
 
-TODO: how to deploy the project
+TBD. High level:
+- Backend: deploy Node/Express to a host (Railway/Render/Fly/Heroku/etc) with `MONGODB_URI` (Atlas) and `CORS_ORIGIN` set.
+- Frontend: build `frontend` with `npm run build` and host static files (Vercel/Netlify/etc) with `VITE_API_URL` pointing to the deployed API.
+
 
 ## Authors
 * Samuel Alkire
