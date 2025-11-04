@@ -48,6 +48,16 @@ function Header() {
                 Deal Tracker
               </Link>
               <Link
+                to="/portfolio"
+                className={`header-link text-sm font-semibold transition-colors ${
+                  isActive('/portfolio') 
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
+                }`}
+              >
+                Portfolio Overview
+              </Link>
+              <Link
                 to="/uploads"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/uploads') 

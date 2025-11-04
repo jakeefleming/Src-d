@@ -7,6 +7,7 @@ import Targets from './routes/Targets';
 import DealTracker from './routes/DealTracker';
 import Login from './routes/Login';
 import './App.css';
+import Portfolio from './routes/Portfolio';
 
 function App() {
   return (
@@ -19,6 +20,7 @@ function App() {
         <Route path="/targets" element={<Targets />} />
         <Route path="/login" element={<Login />} />
         <Route path="/deal-tracker" element={<DealTracker />} />
+        <Route path="/portfolio" element={<Portfolio />} />
       </Routes>
     </BrowserRouter>
   );
