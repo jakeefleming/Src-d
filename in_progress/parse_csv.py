@@ -301,17 +301,31 @@ def llm_summarize(context: str, company_name: str) -> Optional[Dict[str, Optiona
         return None
 
     client = openai.OpenAI(api_key=api_key)
-    prompt = (
-        f"You are extracting structured company info.\n"
-        f"Company: {company_name}\n"
-        "From the provided website text, summarize in JSON with keys: products, parent_company, management.\n"
-        "- products: concise description of main products/services (1-3 sentences).\n"
-        "- parent_company: name of parent if subsidiary; otherwise null or 'independent'.\n"
-        "- management: key leadership names and titles (comma-separated). If unknown, null.\n"
-        "Respond with ONLY JSON. No prose.\n\n"
-        f"Website text (may be noisy, extract best you can):\n{context[:12000]}"
-    )
+    prompt = f"""
+        You are an information extraction model. Extract structured company information from noisy website HTML.
 
+        Company: {company_name}
+
+        Return **only valid JSON** following this exact schema:
+        {{
+        "company_overview": "string, concise 1–3 sentence description of main business, products, or services.",
+        "product_list": ["list", "of", "concise", "product/service", "names"],
+        "parent_company": "string (name of parent company) or null if independent.",
+        "management": ["Name (Title)", "Name (Title)"] or null
+        }}
+
+        Guidelines:
+        - Ignore menus, navigation links, cookie banners, blog posts, and unrelated text.
+        - Be factual; do not hallucinate or infer information not in the text.
+        - For 'parent_company', include only true corporate ownership relationships, not partnerships or associations.
+        - Keep product names short and businesslike (no marketing adjectives).
+        - If any section is missing or uncertain, return null or an empty list.
+        - Do not include any prose, explanation, or Markdown — only JSON.
+
+        Website HTML content (may be truncated and noisy):
+        {context[:12000]}
+        """
+        
     try:
         completion = client.chat.completions.create(
             model="gpt-4o-mini",
