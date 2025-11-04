@@ -58,6 +58,28 @@ def http_get(url: str, timeout: int = 15, max_retries: int = 2) -> Optional[str]
     return None
 
 
+def http_get_js(url: str, timeout: int = 15) -> Optional[str]:
+    """Render JS with Playwright if available. Returns HTML or None."""
+    try:
+        from playwright.sync_api import sync_playwright  # type: ignore
+    except Exception:
+        print("Playwright not installed; falling back to non-JS fetching for", url)
+        return None
+
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(user_agent=USER_AGENT)
+            page = context.new_page()
+            page.set_default_timeout(timeout * 1000)
+            page.goto(url, wait_until="networkidle")
+            html = page.content()
+            browser.close()
+            return html
+    except Exception:
+        return None
+
+
 def normalize_url(base_url: str, href: str) -> Optional[str]:
     if not href:
         return None
@@ -122,24 +144,26 @@ def extract_links(base_url: str, html: str) -> List[str]:
     return links
 
 
-def crawl_site(seed_url: str, max_pages: int = 6, max_depth: int = 2, request_delay: float = 0.5) -> Tuple[List[str], Dict[str, str]]:
+def crawl_site(seed_url: str, max_pages: int = 6, max_depth: int = 2, request_delay: float = 0.5, render_js: bool = False) -> Tuple[List[str], Dict[str, str]]:
     visited: Set[str] = set()
-    to_visit: List[Tuple[int, str]] = []  # (priority, url)
+    # Use FIFO queue (BFS) to cover the whole site more uniformly
+    from collections import deque
+    queue = deque([seed_url])
 
-    # start with seed
-    to_visit.append((score_link(seed_url), seed_url))
     pages_html: Dict[str, str] = {}
     depth_map: Dict[str, int] = {seed_url: 0}
 
-    while to_visit and len(visited) < max_pages:
-        # pick highest score
-        to_visit.sort(key=lambda x: x[0], reverse=True)
-        _, url = to_visit.pop(0)
+    while queue and len(visited) < max_pages:
+        url = queue.popleft()
         if url in visited:
             continue
         visited.add(url)
 
-        html = http_get(url)
+        html = None
+        if render_js:
+            html = http_get_js(url)
+        if not html:
+            html = http_get(url)
         if not html:
             continue
         pages_html[url] = html
@@ -156,7 +180,7 @@ def crawl_site(seed_url: str, max_pages: int = 6, max_depth: int = 2, request_de
                 continue
             if link not in depth_map:
                 depth_map[link] = current_depth + 1
-            to_visit.append((score_link(link), link))
+                queue.append(link)
 
         time.sleep(request_delay)
 
@@ -267,13 +291,13 @@ def aggregate_extractions(pages_html: Dict[str, str]) -> Dict[str, Optional[str]
 def llm_summarize(context: str, company_name: str) -> Optional[Dict[str, Optional[str]]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        print(f"  ⚠️  No OPENAI_API_KEY found in environment")
+        print(f"No OPENAI_API_KEY found in environment")
         return None
 
     try:
         import openai  # type: ignore
     except Exception as e:
-        print(f"  ⚠️  OpenAI SDK not installed: {e}")
+        print(f"OpenAI SDK not installed: {e}")
         return None
 
     client = openai.OpenAI(api_key=api_key)
@@ -364,11 +388,16 @@ def ensure_abs_path(path: str) -> str:
 def main():
     parser = argparse.ArgumentParser(description="Crawl company websites and extract info")
     parser.add_argument("--limit", type=int, default=5, help="Max number of companies to process (0 = all)")
+    parser.add_argument("--crawl-all", action="store_true", help="Crawl entire site (overrides depth/pages)")
+    parser.add_argument("--max-pages", type=int, default=6, help="Maximum pages per site")
+    parser.add_argument("--max-depth", type=int, default=2, help="Maximum crawl depth per site")
+    parser.add_argument("--delay", type=float, default=0.5, help="Delay between requests in seconds")
+    parser.add_argument("--render-js", action="store_true", help="Use Playwright to render JavaScript")
     args = parser.parse_args()
 
-    csv_input = ensure_abs_path(os.path.join("files", "Test CSV.csv"))
-    out_jsonl = ensure_abs_path(os.path.join("in_progress", "company_info.jsonl"))
-    out_csv = ensure_abs_path(os.path.join("in_progress", "company_info.csv"))
+    csv_input = ensure_abs_path(os.path.join("in_progress", "files", "Test CSV.csv"))
+    out_jsonl = ensure_abs_path(os.path.join("in_progress", "output", "company_info.jsonl"))
+    out_csv = ensure_abs_path(os.path.join("in_progress", "output", "company_info.csv"))
 
     companies = read_companies_from_csv(csv_input)
     if args.limit and args.limit > 0:
@@ -383,7 +412,18 @@ def main():
         print(f"\n[{i}/{len(companies)}] Processing: {company}")
         print(f"  URL: {url}")
         print(f"  Crawling website...")
-        ordered_urls, pages_html = crawl_site(url, max_pages=6, max_depth=2, request_delay=0.5)
+        max_pages = args.max_pages
+        max_depth = args.max_depth
+        if args.crawl_all:
+            max_pages = args.max_pages
+            max_depth = args.max_depth
+        ordered_urls, pages_html = crawl_site(
+            url,
+            max_pages=max_pages,
+            max_depth=max_depth,
+            request_delay=args.delay,
+            render_js=bool(args.render_js),
+        )
         print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
         
         if not pages_html:
