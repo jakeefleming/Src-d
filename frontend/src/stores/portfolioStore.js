@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { apiCreateAsset, apiListAssets } from '../lib/portfolio.js';
+import { apiCreateAsset, apiListAssets, apiUpdateAsset, apiDeleteAsset } from '../lib/portfolio.js';
 import { useUserStore } from './userStore.js';
 
 export const usePortfolioStore = create((set, get) => ({
@@ -34,6 +34,19 @@ export const usePortfolioStore = create((set, get) => ({
     const created = await apiCreateAsset(ensured._id, payload);
     set({ assets: [created, ...get().assets] });
     return created;
+  },
+
+  async updateAsset(id, updates) {
+    const ensured = await useUserStore.getState().ensureUser();
+    const updated = await apiUpdateAsset(ensured._id, id, updates);
+    set({ assets: get().assets.map(a => (a._id === id || a.id === id ? updated : a)) });
+    return updated;
+  },
+
+  async deleteAsset(id) {
+    const ensured = await useUserStore.getState().ensureUser();
+    await apiDeleteAsset(ensured._id, id);
+    set({ assets: get().assets.filter(a => (a._id || a.id) !== id) });
   },
 }));
 
