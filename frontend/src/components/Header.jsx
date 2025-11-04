@@ -38,6 +38,16 @@ function Header() {
                 Top Targets
               </Link>
               <Link
+                to="/deal-tracker"
+                className={`header-link text-sm font-semibold transition-colors ${
+                  isActive('/deal-tracker') 
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
+                }`}
+              >
+                Deal Tracker
+              </Link>
+              <Link
                 to="/uploads"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/uploads') 
