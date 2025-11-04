@@ -4,6 +4,7 @@ import morgan from 'morgan';
 import dotenv from 'dotenv';
 import { connectDB } from './config/db.js';
 import userRoutes from './routes/userRoutes.js';
+import portfolioRoutes from './routes/portfolioRoutes.js';
 
 dotenv.config();
 
@@ -24,6 +25,7 @@ app.get('/api/health', (req, res) => {
 
 // Routes
 app.use('/api/users', userRoutes);
+app.use('/api/users/:userId/portfolio', portfolioRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;
