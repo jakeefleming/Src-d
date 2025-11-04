@@ -4,8 +4,10 @@ import Uploads from './routes/Uploads';
 import Upload from './routes/Upload';
 import InvestorProfile from './routes/InvestorProfile';
 import Targets from './routes/Targets';
+import DealTracker from './routes/DealTracker';
 import Login from './routes/Login';
 import './App.css';
+import Portfolio from './routes/Portfolio';
 
 function App() {
   return (
@@ -17,6 +19,8 @@ function App() {
         <Route path="/investor-profile" element={<InvestorProfile />} />
         <Route path="/targets" element={<Targets />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/deal-tracker" element={<DealTracker />} />
+        <Route path="/portfolio" element={<Portfolio />} />
       </Routes>
     </BrowserRouter>
   );
