@@ -6,7 +6,6 @@ import InvestorProfile from './routes/InvestorProfile';
 import Targets from './routes/Targets';
 import DealTracker from './routes/DealTracker';
 import Login from './routes/Login';
-import './App.css';
 import Portfolio from './routes/Portfolio';
 
 function App() {
