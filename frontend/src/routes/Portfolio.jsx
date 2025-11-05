@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
+import { usePortfolioStore } from '../stores/portfolioStore.js';
 
 const COLORS = [
   '#2563eb', // blue-600
@@ -72,7 +73,7 @@ function MetricCard({ label, value }) {
   );
 }
 
-function FundSummary({ totalValue, avgHoldYears, industryCount }) {
+function FundSummary({ totalValue, avgHoldYears, industryCount, onAddAsset }) {
   return (
     <div className="bg-white rounded-xl shadow p-6 h-full">
       <h3 className="text-lg font-semibold text-gray-900">Fund Summary</h3>
@@ -82,7 +83,7 @@ function FundSummary({ totalValue, avgHoldYears, industryCount }) {
         <div className="flex justify-between"><span>Industries</span><span className="font-semibold">{industryCount}</span></div>
       </div>
       <div className="mt-6">
-        <Button variant="secondary">Add Asset</Button>
+        <Button variant="secondary" onClick={onAddAsset}>Add Asset</Button>
       </div>
     </div>
   );
@@ -90,16 +91,17 @@ function FundSummary({ totalValue, avgHoldYears, industryCount }) {
 
 function Portfolio() {
   const [query, setQuery] = useState('');
-  const assets = useMemo(() => ([
-    { id: 'a1', name: 'Acme Health', industry: 'Healthcare', entryDate: '2022-03-15', value: 4200000, stage: 'Growth' },
-    { id: 'a2', name: 'Nimbus AI', industry: 'Software', entryDate: '2023-07-10', value: 5600000, stage: 'Expansion' },
-    { id: 'a3', name: 'GreenGrid', industry: 'Energy', entryDate: '2021-11-02', value: 3100000, stage: 'Hold' },
-    { id: 'a4', name: 'LedgerLens', industry: 'Fintech', entryDate: '2020-06-20', value: 4800000, stage: 'Optimization' },
-    { id: 'a5', name: 'Cobalt Robotics', industry: 'Hardware', entryDate: '2024-01-05', value: 2900000, stage: 'Early' },
-    { id: 'a6', name: 'Harbor AI', industry: 'Security', entryDate: '2022-09-12', value: 3700000, stage: 'Hold' },
-    { id: 'a7', name: 'ClarityCare', industry: 'Healthcare', entryDate: '2023-02-28', value: 3300000, stage: 'Growth' },
-    { id: 'a8', name: 'BlueSky Vision', industry: 'Software', entryDate: '2021-04-17', value: 2600000, stage: 'Optimization' },
-  ]), []);
+  const { assets, loadAssets, addAsset } = usePortfolioStore();
+
+  useEffect(() => {
+    loadAssets();
+  }, [loadAssets]);
+
+  async function handleAddAsset() {
+    const name = window.prompt('Asset name');
+    if (!name) return;
+    await addAsset({ name });
+  }
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -111,7 +113,7 @@ function Portfolio() {
     );
   }, [assets, query]);
 
-  const totalFundSize = useMemo(() => assets.reduce((s, a) => s + a.value, 0), [assets]);
+  const totalFundSize = useMemo(() => assets.reduce((s, a) => s + (a.value || 0), 0), [assets]);
   const totalAssets = assets.length;
   const avgHoldYears = useMemo(() => {
     const now = new Date();
@@ -166,7 +168,7 @@ function Portfolio() {
               ))}
             </div>
           </div>
-          <FundSummary totalValue={totalFundSize} avgHoldYears={avgHoldYears} industryCount={industryCount} />
+          <FundSummary totalValue={totalFundSize} avgHoldYears={avgHoldYears} industryCount={industryCount} onAddAsset={handleAddAsset} />
         </div>
 
         {/* Assets Table */}
