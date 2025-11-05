@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import { usePortfolioStore } from '../stores/portfolioStore.js';
@@ -24,6 +25,10 @@ function polarToCartesian(cx, cy, r, angleDeg) {
 }
 
 function arcPath(cx, cy, r, startAngle, endAngle) {
+  // Avoid a full 360° arc which collapses to a point in SVG arc command
+  if (Math.abs(endAngle - startAngle) >= 360) {
+    endAngle = startAngle + 359.999;
+  }
   const start = polarToCartesian(cx, cy, r, endAngle);
   const end = polarToCartesian(cx, cy, r, startAngle);
   const largeArcFlag = endAngle - startAngle <= 180 ? 0 : 1;
@@ -91,16 +96,15 @@ function FundSummary({ totalValue, avgHoldYears, industryCount, onAddAsset }) {
 
 function Portfolio() {
   const [query, setQuery] = useState('');
-  const { assets, loadAssets, addAsset } = usePortfolioStore();
+  const { assets, loadAssets } = usePortfolioStore();
+  const navigate = useNavigate();
 
   useEffect(() => {
     loadAssets();
   }, [loadAssets]);
 
-  async function handleAddAsset() {
-    const name = window.prompt('Asset name');
-    if (!name) return;
-    await addAsset({ name });
+  function handleAddAsset() {
+    navigate('/portfolio/add');
   }
 
   const filtered = useMemo(() => {
@@ -125,7 +129,7 @@ function Portfolio() {
   const industryData = useMemo(() => {
     const map = {};
     for (const a of assets) {
-      map[a.industry] = (map[a.industry] || 0) + a.value;
+      map[a.industry] = (map[a.industry] || 0) + (a.value || 0);
     }
     return Object.entries(map).map(([name, value]) => ({ name, value }));
   }, [assets]);
@@ -193,17 +197,24 @@ function Portfolio() {
                   <th className="py-2">Entry Date</th>
                   <th className="py-2">Value</th>
                   <th className="py-2">Stage</th>
+                  <th className="py-2">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100 text-sm">
                 {filtered.map((a) => (
-                  <tr key={a.id} className="hover:bg-gray-50">
+                  <tr key={a._id || a.id} className="hover:bg-gray-50">
                     <td className="py-2 font-medium text-gray-900">{a.name}</td>
                     <td className="py-2 text-gray-700">{a.industry}</td>
                     <td className="py-2 text-gray-700">{a.entryDate}</td>
-                    <td className="py-2 text-gray-700">${a.value.toLocaleString()}</td>
+                    <td className="py-2 text-gray-700">${(a.value || 0).toLocaleString()}</td>
                     <td className="py-2">
                       <span className="px-2 py-1 rounded-full text-xs bg-blue-100 text-blue-800">{a.stage}</span>
+                    </td>
+                    <td className="py-2">
+                      <div className="flex items-center gap-2">
+                        <Button variant="secondary" className="!px-2 !py-1" onClick={() => navigate(`/portfolio/${a._id || a.id}/edit`)}>Edit</Button>
+                        <DeleteButton id={a._id || a.id} />
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -213,6 +224,18 @@ function Portfolio() {
         </div>
       </main>
     </div>
+  );
+}
+
+function DeleteButton({ id }) {
+  const { deleteAsset } = usePortfolioStore();
+  async function onClick() {
+    const ok = window.confirm('Delete this asset? This cannot be undone.');
+    if (!ok) return;
+    await deleteAsset(id);
+  }
+  return (
+    <Button variant="primary" className="!bg-red-600 !hover:bg-red-700 !px-2 !py-1" onClick={onClick}>Delete</Button>
   );
 }
 

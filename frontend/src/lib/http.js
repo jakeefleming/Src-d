@@ -31,4 +31,14 @@ export async function httpPut(path, body) {
   return res.json();
 }
 
+export async function httpDelete(path) {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+  });
+  if (!res.ok) throw new Error(`DELETE ${path} failed: ${res.status}`);
+  return res.status === 204 ? null : res.json();
+}
+
 
