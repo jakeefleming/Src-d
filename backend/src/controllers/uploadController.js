@@ -1,5 +1,7 @@
 import Upload from '../models/Upload.js';
 import User from '../models/User.js';
+import TopTarget from '../models/TopTarget.js';
+import { parseCSV, companyToTopTarget } from '../utils/csvParser.js';
 
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
@@ -37,12 +39,44 @@ export async function updateUpload(req, res, next) {
     assertDBConnected();
     const { userId, id } = req.params;
     const updates = req.body || {};
+    
+    // Check if status is being changed to "done"
+    const wasStatusChangedToDone = updates.status === 'done';
+    const upload = await Upload.findOne({ _id: id, user: userId });
+    
+    if (!upload) return res.status(404).json({ message: 'Upload not found' });
+    
+    // If status is being changed to "done" and upload has fileContent, process CSV
+    if (wasStatusChangedToDone && upload.status !== 'done' && upload.fileContent) {
+      try {
+        // Parse CSV content
+        const companies = parseCSV(upload.fileContent);
+        
+        if (companies.length > 0) {
+          // Convert companies to TopTarget format
+          const targetsData = companies.map(company => companyToTopTarget(company, userId));
+          
+          // Sort by score and mark top 3 as featured
+          targetsData.sort((a, b) => b.score - a.score);
+          targetsData.slice(0, 3).forEach(target => {
+            target.featured = true;
+          });
+          
+          // Create TopTarget entries
+          await TopTarget.insertMany(targetsData);
+        }
+      } catch (parseError) {
+        console.error('Error processing CSV for upload:', parseError);
+        // Continue with status update even if CSV parsing fails
+      }
+    }
+    
     const updated = await Upload.findOneAndUpdate(
       { _id: id, user: userId },
       updates,
       { new: true, runValidators: true }
     );
-    if (!updated) return res.status(404).json({ message: 'Upload not found' });
+    
     res.json(updated);
   } catch (err) {
     next(err);

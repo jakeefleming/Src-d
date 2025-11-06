@@ -6,6 +6,7 @@ import { connectDB } from './config/db.js';
 import userRoutes from './routes/userRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import portfolioRoutes from './routes/portfolioRoutes.js';
+import topTargetRoutes from './routes/topTargetRoutes.js';
 
 dotenv.config();
 
@@ -28,6 +29,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/users', userRoutes);
 app.use('/api/users/:userId/uploads', uploadRoutes);
 app.use('/api/users/:userId/portfolio', portfolioRoutes);
+app.use('/api/users/:userId/targets', topTargetRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;
