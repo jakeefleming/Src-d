@@ -6,6 +6,9 @@ import { connectDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import assetRoutes from './routes/assetRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
+import portfolioRoutes from './routes/portfolioRoutes.js';
+import topTargetRoutes from './routes/topTargetRoutes.js';
 
 dotenv.config();
 
@@ -16,7 +19,7 @@ app.use(cors({
   origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
   credentials: true,
 }));
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 app.use(morgan('dev'));
 
 // Healthcheck
@@ -28,6 +31,9 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/portfolio', assetRoutes);
+app.use('/api/users/:userId/uploads', uploadRoutes);
+app.use('/api/users/:userId/portfolio', portfolioRoutes);
+app.use('/api/users/:userId/targets', topTargetRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;

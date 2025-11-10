@@ -60,3 +60,22 @@ export function generateUUID() {
   });
 }
 
+// Store uploaded file text content by upload id for download placeholder
+const FILE_KEY_PREFIX = 'jasoc_upload_file:';
+
+export function setUploadFileContent(id, text) {
+  try {
+    localStorage.setItem(FILE_KEY_PREFIX + id, text || '');
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getUploadFileContent(id) {
+  try {
+    return localStorage.getItem(FILE_KEY_PREFIX + id) || '';
+  } catch {
+    return '';
+  }
+}
+
