@@ -4,12 +4,14 @@ import Header from '../components/Header';
 import Button from '../components/Button';
 import UploadTable from '../components/UploadTable';
 import EmptyState from '../components/EmptyState';
-import { fetchUploads, updateUploadStatus } from '../lib/api';
+import { useUserStore } from '../stores/userStore';
+import { apiListUploads, apiUpdateUpload } from '../lib/uploads.js';
 import './Uploads.css';
 
 function Uploads() {
   const navigate = useNavigate();
   const [uploads, setUploads] = useState([]);
+  const { ensureUser } = useUserStore();
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -18,12 +20,13 @@ function Uploads() {
 
   const loadUploads = async () => {
     try {
-      const data = await fetchUploads();
-      // Sort by created date descending
-      data.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+      const ensured = await ensureUser();
+      const data = await apiListUploads(ensured._id);
+      // Backend already sorts by createdAt descending
       setUploads(data);
     } catch (error) {
       console.error('Failed to load uploads:', error);
+      setUploads([]);
     } finally {
       setLoading(false);
     }
@@ -32,10 +35,12 @@ function Uploads() {
   const handleMarkDone = async (id) => {
     if (confirm('Mark this upload as done?')) {
       try {
-        await updateUploadStatus(id, { status: 'done' });
-        loadUploads();
+        const ensured = await ensureUser();
+        await apiUpdateUpload(ensured._id, id, { status: 'done' });
+        await loadUploads();
       } catch (error) {
         console.error('Failed to update upload:', error);
+        alert('Failed to update upload. Please try again.');
       }
     }
   };
