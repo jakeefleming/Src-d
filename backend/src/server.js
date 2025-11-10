@@ -3,8 +3,9 @@ import cors from 'cors';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import { connectDB } from './config/db.js';
+import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
-import portfolioRoutes from './routes/portfolioRoutes.js';
+import assetRoutes from './routes/assetRoutes.js';
 
 dotenv.config();
 
@@ -24,8 +25,9 @@ app.get('/api/health', (req, res) => {
 });
 
 // Routes
+app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api/users/:userId/portfolio', portfolioRoutes);
+app.use('/api/portfolio', assetRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;

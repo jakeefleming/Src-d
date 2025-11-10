@@ -1,11 +1,14 @@
-import { BrowserRouter, Routes, Route } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import ProtectedRoute from './components/ProtectedRoute';
+import Landing from './routes/Landing';
+import Signup from './routes/Signup';
+import Login from './routes/Login';
 import Dashboard from './routes/Dashboard';
 import Uploads from './routes/Uploads';
 import Upload from './routes/Upload';
 import InvestorProfile from './routes/InvestorProfile';
 import Targets from './routes/Targets';
 import DealTracker from './routes/DealTracker';
-import Login from './routes/Login';
 import Portfolio from './routes/Portfolio';
 import AddAsset from './routes/AddAsset';
 import EditAsset from './routes/EditAsset';
@@ -14,16 +17,82 @@ function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/" element={<Dashboard />} />
-        <Route path="/upload" element={<Upload />} />
-        <Route path="/uploads" element={<Uploads />} />
-        <Route path="/investor-profile" element={<InvestorProfile />} />
-        <Route path="/targets" element={<Targets />} />
+        <Route path="/landing" element={<Landing />} />
+        <Route path="/signup" element={<Signup />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/deal-tracker" element={<DealTracker />} />
-        <Route path="/portfolio" element={<Portfolio />} />
-        <Route path="/portfolio/add" element={<AddAsset />} />
-        <Route path="/portfolio/:id/edit" element={<EditAsset />} />
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <Dashboard />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/upload"
+          element={
+            <ProtectedRoute>
+              <Upload />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/uploads"
+          element={
+            <ProtectedRoute>
+              <Uploads />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/investor-profile"
+          element={
+            <ProtectedRoute>
+              <InvestorProfile />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/targets"
+          element={
+            <ProtectedRoute>
+              <Targets />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/deal-tracker"
+          element={
+            <ProtectedRoute>
+              <DealTracker />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/portfolio"
+          element={
+            <ProtectedRoute>
+              <Portfolio />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/portfolio/add"
+          element={
+            <ProtectedRoute>
+              <AddAsset />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/portfolio/:id/edit"
+          element={
+            <ProtectedRoute>
+              <EditAsset />
+            </ProtectedRoute>
+          }
+        />
+        <Route path="*" element={<Navigate to="/landing" replace />} />
       </Routes>
     </BrowserRouter>
   );

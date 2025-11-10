@@ -1,6 +1,5 @@
 import { create } from 'zustand';
 import { apiCreateAsset, apiListAssets, apiUpdateAsset, apiDeleteAsset } from '../lib/portfolio.js';
-import { useUserStore } from './userStore.js';
 
 export const usePortfolioStore = create((set, get) => ({
   assets: [],
@@ -10,8 +9,7 @@ export const usePortfolioStore = create((set, get) => ({
   async loadAssets() {
     set({ loading: true, error: null });
     try {
-      const ensured = await useUserStore.getState().ensureUser();
-      const data = await apiListAssets(ensured._id);
+      const data = await apiListAssets();
       set({ assets: data });
     } catch (err) {
       set({ error: err.message || 'Failed to load assets' });
@@ -22,7 +20,6 @@ export const usePortfolioStore = create((set, get) => ({
   },
 
   async addAsset(partial) {
-    const ensured = await useUserStore.getState().ensureUser();
     const payload = {
       name: '',
       industry: 'Uncategorized',
@@ -31,21 +28,19 @@ export const usePortfolioStore = create((set, get) => ({
       stage: 'New',
       ...(partial || {}),
     };
-    const created = await apiCreateAsset(ensured._id, payload);
+    const created = await apiCreateAsset(payload);
     set({ assets: [created, ...get().assets] });
     return created;
   },
 
   async updateAsset(id, updates) {
-    const ensured = await useUserStore.getState().ensureUser();
-    const updated = await apiUpdateAsset(ensured._id, id, updates);
+    const updated = await apiUpdateAsset(id, updates);
     set({ assets: get().assets.map(a => (a._id === id || a.id === id ? updated : a)) });
     return updated;
   },
 
   async deleteAsset(id) {
-    const ensured = await useUserStore.getState().ensureUser();
-    await apiDeleteAsset(ensured._id, id);
+    await apiDeleteAsset(id);
     set({ assets: get().assets.filter(a => (a._id || a.id) !== id) });
   },
 }));
