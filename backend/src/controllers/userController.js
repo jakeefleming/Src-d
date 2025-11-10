@@ -9,36 +9,33 @@ function assertDBConnected() {
   }
 }
 
-export async function getUser(req, res, next) {
+export async function getCurrentUser(req, res, next) {
   try {
     assertDBConnected();
-    const { id } = req.params;
-    const user = await User.findById(id);
-    if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json(user);
+    // req.user is set by authenticate middleware
+    res.json(req.user.toJSON());
   } catch (err) {
     next(err);
   }
 }
 
-export async function createUser(req, res, next) {
+export async function updateCurrentUser(req, res, next) {
   try {
     assertDBConnected();
-    const user = await User.create(req.body || {});
-    res.status(201).json(user);
-  } catch (err) {
-    next(err);
-  }
-}
-
-export async function updateUser(req, res, next) {
-  try {
-    assertDBConnected();
-    const { id } = req.params;
     const updates = req.body || {};
-    const user = await User.findByIdAndUpdate(id, updates, { new: true, runValidators: true });
+    
+    // Don't allow updating email or password through this endpoint
+    delete updates.email;
+    delete updates.password;
+    
+    const user = await User.findByIdAndUpdate(
+      req.userId,
+      updates,
+      { new: true, runValidators: true }
+    );
+    
     if (!user) return res.status(404).json({ message: 'User not found' });
-    res.json(user);
+    res.json(user.toJSON());
   } catch (err) {
     next(err);
   }

@@ -1,11 +1,19 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../stores/authStore';
 import './Header.css';
 
 function Header() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuthStore();
   
   const isActive = (path) => {
     return location.pathname === path;
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/landing');
   };
 
   return (
@@ -79,13 +87,18 @@ function Header() {
               </Link>
             </nav>
           </div>
-          <div className="flex items-center">
-            <Link
-              to="/login"
-              className="ml-8 px-4 py-2 rounded-full font-bold bg-blue-600 text-white hover:bg-blue-700 transition-colors"
+          <div className="flex items-center space-x-4">
+            {user && (
+              <span className="text-sm text-gray-700 font-medium">
+                {user.email}
+              </span>
+            )}
+            <button
+              onClick={handleLogout}
+              className="ml-8 px-4 py-2 rounded-full font-bold bg-red-600 text-white hover:bg-red-700 transition-colors"
             >
-              Login
-            </Link>
+              Logout
+            </button>
           </div>
         </div>
       </div>

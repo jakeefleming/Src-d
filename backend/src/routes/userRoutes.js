@@ -1,11 +1,17 @@
 import { Router } from 'express';
-import { getUser, createUser, updateUser } from '../controllers/userController.js';
+import { authenticate } from '../middleware/auth.js';
+import { getCurrentUser, updateCurrentUser } from '../controllers/userController.js';
 
 const router = Router();
 
-router.get('/:id', getUser);
-router.post('/', createUser);
-router.put('/:id', updateUser);
+// All user routes require authentication
+router.use(authenticate);
+
+// Get current authenticated user
+router.get('/me', getCurrentUser);
+
+// Update current authenticated user
+router.put('/me', updateCurrentUser);
 
 export default router;
 
