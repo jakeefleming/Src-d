@@ -12,6 +12,7 @@ import DealTracker from './routes/DealTracker';
 import Portfolio from './routes/Portfolio';
 import AddAsset from './routes/AddAsset';
 import EditAsset from './routes/EditAsset';
+import CompanyProfile from './routes/CompanyProfile';
 
 function App() {
   return (
@@ -65,6 +66,14 @@ function App() {
           element={
             <ProtectedRoute>
               <DealTracker />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/company/:id"
+          element={
+            <ProtectedRoute>
+              <CompanyProfile />
             </ProtectedRoute>
           }
         />
