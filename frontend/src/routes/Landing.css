@@ -1,0 +1,45 @@
+.landing-page {
+  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 flex items-center justify-center;
+  background-image: 
+    radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.1) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.1) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.1) 0px, transparent 50%),
+    radial-gradient(at 0% 100%, rgba(59, 130, 246, 0.1) 0px, transparent 50%);
+}
+
+.landing-container {
+  @apply text-center max-w-2xl mx-auto px-4 sm:px-6 lg:px-8;
+}
+
+.landing-hero {
+  @apply mb-12;
+}
+
+.landing-title {
+  @apply text-6xl md:text-7xl font-extrabold mb-6;
+}
+
+.landing-logo {
+  @apply bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent;
+}
+
+.landing-subtitle {
+  @apply text-2xl md:text-3xl font-semibold text-gray-800 mb-4;
+}
+
+.landing-description {
+  @apply text-lg text-gray-600 mb-12;
+}
+
+.landing-actions {
+  @apply flex flex-col sm:flex-row gap-4 justify-center items-center;
+}
+
+.landing-button {
+  @apply w-full sm:w-auto min-w-[200px] text-lg py-4;
+}
+
+.landing-button-primary {
+  @apply shadow-xl;
+}
+
