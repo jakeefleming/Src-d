@@ -3,6 +3,7 @@ import Header from '../components/Header';
 import Button from '../components/Button';
 import { useUserStore } from '../stores/userStore';
 import { apiListTargets } from '../lib/targets.js';
+import { Link } from 'react-router-dom';
 
 function Carousel({ items }) {
   const [index, setIndex] = useState(0);
@@ -158,7 +159,11 @@ function Targets() {
           ) : (
             filtered.map((company) => (
               <div key={company._id || company.id} className="bg-white shadow-md rounded-xl p-4 hover:shadow-lg transition transform hover:-translate-y-0.5 duration-500">
-                <h2 className="text-lg font-semibold">{company.name}</h2>
+                <h2 className="text-lg font-semibold">
+                  <Link to={`/company/${(company.name || '').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')}`} className="hover:underline">
+                    {company.name}
+                  </Link>
+                </h2>
                 <p className="text-sm text-gray-500">{company.industry}</p>
                 <div className="mt-2 text-sm text-gray-700">
                   <p>Headcount: {company.headcount}</p>

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
+import { Link } from 'react-router-dom';
 
 const STAGES = [
   { id: 'outreach', label: 'Outreach', color: 'bg-sky-50 border-sky-200', accent: 'bg-sky-100 text-sky-800' },
@@ -9,6 +10,10 @@ const STAGES = [
   { id: 'ioi', label: 'IOI', color: 'bg-violet-50 border-violet-200', accent: 'bg-violet-100 text-violet-800' },
   { id: 'loi', label: 'LOI', color: 'bg-rose-50 border-rose-200', accent: 'bg-rose-100 text-rose-800' },
 ];
+
+function slugify(name) {
+  return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
+}
 
 function DealCard({ deal }) {
   return (
@@ -20,10 +25,15 @@ function DealCard({ deal }) {
         e.dataTransfer.effectAllowed = 'move';
       }}
     >
-      <div className="font-semibold text-gray-900">{deal.company}</div>
-      <div className="text-sm text-gray-600">{deal.contactName}</div>
-      <div className="text-xs text-gray-500 truncate">{deal.contactEmail}</div>
-      <div className="mt-2 text-xs text-gray-500">Last contacted: {deal.lastContacted}</div>
+      <div className="font-semibold text-gray-900 mb-2">
+        <Link to={`/company/${slugify(deal.company)}`} className="hover:underline">
+          {deal.company}
+        </Link>
+      </div>
+      <div className="text-sm text-gray-600 mb-2">{deal.description}</div>
+      <div className="text-xs text-gray-500">
+        Last outreached: {deal.lastContacted || 'No date'}
+      </div>
     </div>
   );
 }
@@ -60,15 +70,15 @@ function DealTracker() {
   const [dealsById, setDealsById] = useState(() => {
     // mock data (8–10 deals)
     const seed = [
-      { id: 'd1', company: 'Acme Health', stage: 'outreach', contactName: 'Jane Doe', contactEmail: 'jane@acmehealth.com', lastContacted: '2025-10-21' },
-      { id: 'd2', company: 'Nimbus AI', stage: 'engaged', contactName: 'Raj Kumar', contactEmail: 'raj@nimbus.ai', lastContacted: '2025-10-28' },
-      { id: 'd3', company: 'GreenGrid Analytics', stage: 'diligence', contactName: 'Lisa Wong', contactEmail: 'lisa@greengrid.io', lastContacted: '2025-11-01' },
-      { id: 'd4', company: 'QuantaBio', stage: 'ioi', contactName: 'Mark Allen', contactEmail: 'mark@quantabio.com', lastContacted: '2025-10-18' },
-      { id: 'd5', company: 'LedgerLens', stage: 'loi', contactName: 'Emily Clark', contactEmail: 'emily@ledgerlens.co', lastContacted: '2025-10-30' },
-      { id: 'd6', company: 'Cobalt Robotics', stage: 'outreach', contactName: 'Tom Baker', contactEmail: 'tom@cobalt.ai', lastContacted: '2025-10-25' },
-      { id: 'd7', company: 'Harbor AI', stage: 'engaged', contactName: 'Sarah Lee', contactEmail: 'sarah@harbor.ai', lastContacted: '2025-10-20' },
-      { id: 'd8', company: 'ClarityCare', stage: 'diligence', contactName: 'Alex Rivera', contactEmail: 'alex@clarity.care', lastContacted: '2025-11-02' },
-      { id: 'd9', company: 'BlueSky Vision', stage: 'outreach', contactName: 'Nina Patel', contactEmail: 'nina@blueskyvision.com', lastContacted: '2025-10-19' },
+      { id: 'd1', company: 'Acme Health', stage: 'outreach', description: 'Developer of AI-driven diagnostics for hospitals. Improving clinical workflows and patient outcomes.', lastContacted: '2025-10-21' },
+      { id: 'd2', company: 'Nimbus AI', stage: 'engaged', description: 'Platform for automated ML operations and model observability. Helps teams deploy and monitor production ML.', lastContacted: '2025-10-28' },
+      { id: 'd3', company: 'GreenGrid Analytics', stage: 'diligence', description: 'AI optimization for distributed energy resources. Enabling smarter grid management and renewable integration.', lastContacted: '2025-11-01' },
+      { id: 'd4', company: 'QuantaBio', stage: 'ioi', description: 'Computational biology platform accelerating preclinical R&D. Streamlining drug discovery pipelines.', lastContacted: '2025-10-18' },
+      { id: 'd5', company: 'LedgerLens', stage: 'loi', description: 'AI-powered financial risk analytics for mid-market lenders. Real-time credit assessment and fraud detection.', lastContacted: '2025-10-30' },
+      { id: 'd6', company: 'Cobalt Robotics', stage: 'outreach', description: 'Autonomous inspection and safety robots for industrial sites. Reducing workplace hazards and operational costs.', lastContacted: null },
+      { id: 'd7', company: 'Harbor AI', stage: 'engaged', description: 'Behavioral anomaly detection for cloud-native environments. Advanced threat detection and security monitoring.', lastContacted: '2025-10-20' },
+      { id: 'd8', company: 'ClarityCare', stage: 'diligence', description: 'AI triage assistant improving patient intake efficiency. Optimizing healthcare workflows and reducing wait times.', lastContacted: '2025-11-02' },
+      { id: 'd9', company: 'BlueSky Vision', stage: 'outreach', description: 'Computer vision solutions for retail analytics. Enhancing customer experience through intelligent store insights.', lastContacted: null },
     ];
     const map = {};
     for (const d of seed) map[d.id] = d;
@@ -110,9 +120,8 @@ function DealTracker() {
         id,
         company: 'NewCo, Inc.',
         stage: 'outreach',
-        contactName: 'New Contact',
-        contactEmail: 'contact@newco.com',
-        lastContacted: new Date().toISOString().slice(0, 10),
+        description: 'A new company added to the pipeline.',
+        lastContacted: null,
       },
     }));
   };

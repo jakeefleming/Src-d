@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, Link } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import { usePortfolioStore } from '../stores/portfolioStore.js';
@@ -67,6 +67,10 @@ function SimplePieChart({ data, width = 400, height = 320, colors = [] }) {
       ))}
     </svg>
   );
+}
+
+function slugify(name) {
+  return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
 function MetricCard({ label, value }) {
@@ -203,7 +207,11 @@ function Portfolio() {
               <tbody className="divide-y divide-gray-100 text-sm">
                 {filtered.map((a) => (
                   <tr key={a._id || a.id} className="hover:bg-gray-50">
-                    <td className="py-2 font-medium text-gray-900">{a.name}</td>
+                    <td className="py-2 font-medium text-gray-900">
+                      <Link to={`/company/${slugify(a.name)}`} className="hover:underline">
+                        {a.name}
+                      </Link>
+                    </td>
                     <td className="py-2 text-gray-700">{a.industry}</td>
                     <td className="py-2 text-gray-700">{a.entryDate}</td>
                     <td className="py-2 text-gray-700">${(a.value || 0).toLocaleString()}</td>
