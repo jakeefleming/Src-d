@@ -1,9 +1,70 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import Header from '../components/Header';
+import { useDashboardStore } from '../stores/dashboardStore.js';
 import './Dashboard.css';
 
 function Dashboard() {
-  const [thesis, setThesis] = useState('');
+  const loading = useDashboardStore((state) => state.loading);
+  const saving = useDashboardStore((state) => state.saving);
+  const syncing = useDashboardStore((state) => state.syncing);
+  const error = useDashboardStore((state) => state.error);
+  const thesisDraft = useDashboardStore((state) => state.thesisDraft);
+  const setThesisDraft = useDashboardStore((state) => state.setThesisDraft);
+  const activeDeals = useDashboardStore((state) => state.activeDeals);
+  const companiesReviewed = useDashboardStore((state) => state.companiesReviewed);
+  const matchesFound = useDashboardStore((state) => state.matchesFound);
+  const aiSuggestions = useDashboardStore((state) => state.aiSuggestions);
+  const pipelineStages = useDashboardStore((state) => state.pipelineStages);
+  const metadata = useDashboardStore((state) => state.metadata);
+  const fetchDashboard = useDashboardStore((state) => state.fetchDashboard);
+  const saveDashboard = useDashboardStore((state) => state.saveDashboard);
+  const refreshSnapshot = useDashboardStore((state) => state.refreshSnapshot);
+
+  const fetchDashboardRef = useRef(fetchDashboard);
+
+  useEffect(() => {
+    fetchDashboardRef.current = fetchDashboard;
+  }, [fetchDashboard]);
+
+  useEffect(() => {
+    fetchDashboardRef.current().catch(() => {});
+  }, []);
+
+  const stageSummary = useMemo(() => {
+    if (!Array.isArray(pipelineStages) || pipelineStages.length === 0) return [];
+    return pipelineStages.map((stage) => ({
+      key: stage.stage || 'unknown',
+      label: (stage.stage || '').toUpperCase() || 'UNKNOWN',
+      count: stage.count ?? 0,
+    }));
+  }, [pipelineStages]);
+
+  const lastSyncedDisplay = useMemo(() => {
+    if (!metadata?.lastSyncedAt) return null;
+    const parsed = new Date(metadata.lastSyncedAt);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return parsed.toLocaleString();
+  }, [metadata]);
+
+  const hasSuggestions = Array.isArray(aiSuggestions) && aiSuggestions.length > 0;
+  const busy = saving || syncing;
+
+  const handleSave = async (event) => {
+    event.preventDefault();
+    try {
+      await saveDashboard();
+    } catch {
+      // error state already handled in store
+    }
+  };
+
+  const handleRefresh = async () => {
+    try {
+      await refreshSnapshot();
+    } catch {
+      // error state already handled in store
+    }
+  };
 
   return (
     <div className="dashboard">
@@ -15,6 +76,16 @@ function Dashboard() {
             <p className="dashboard-hero-subtitle">
               Define your investment criteria and let AI help you find perfect matches
             </p>
+            {(loading || busy) && (
+              <p className="mt-4 text-sm text-gray-500">
+                {busy ? 'Saving changes...' : 'Loading your dashboard...'}
+              </p>
+            )}
+            {error && (
+              <p className="mt-4 text-sm text-rose-500">
+                {error}
+              </p>
+            )}
           </div>
 
           <div className="dashboard-content-grid">
@@ -26,21 +97,39 @@ function Dashboard() {
                 </p>
               </div>
               <div className="card-body">
-                <textarea
-                  className="thesis-input"
-                  placeholder="Example: Looking for B2B SaaS companies in the lower-middle market with $5M-$50M revenue, strong unit economics, and a defensible moat..."
-                  rows="8"
-                  value={thesis}
-                  onChange={(e) => setThesis(e.target.value)}
-                />
-                <div className="card-actions">
-                  <button className="btn btn-save">
-                    <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
-                    </svg>
-                    Save Thesis
-                  </button>
-                </div>
+                <form onSubmit={handleSave} className="space-y-6">
+                  <textarea
+                    className="thesis-input"
+                    placeholder="Example: Looking for B2B SaaS companies in the lower-middle market with $5M-$50M revenue, strong unit economics, and a defensible moat..."
+                    rows="8"
+                    value={thesisDraft}
+                    onChange={(e) => setThesisDraft(e.target.value)}
+                    disabled={busy}
+                  />
+                  <div className="flex flex-wrap justify-end gap-3">
+                    <button
+                      type="button"
+                      className="btn bg-white text-blue-600 border border-blue-200 hover:bg-blue-50"
+                      onClick={handleRefresh}
+                      disabled={loading || busy}
+                    >
+                      <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 4v6h6M20 20v-6h-6M4 10c0-3.314 2.686-6 6-6h3M20 14c0 3.314-2.686 6-6 6h-3" />
+                      </svg>
+                      Refresh Stats
+                    </button>
+                    <button
+                      type="submit"
+                      className="btn btn-save"
+                      disabled={busy}
+                    >
+                      <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                      </svg>
+                      {busy ? 'Saving...' : 'Save Thesis'}
+                    </button>
+                  </div>
+                </form>
               </div>
             </div>
 
@@ -52,41 +141,104 @@ function Dashboard() {
                 </p>
               </div>
               <div className="card-body">
-                <div className="ai-placeholder">
-                  <div className="ai-icon-wrapper">
-                    <svg className="w-16 h-16 mx-auto mb-6 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
-                    </svg>
+                {hasSuggestions ? (
+                  <div className="space-y-6">
+                    {aiSuggestions.map((suggestion, idx) => (
+                      <article key={suggestion.title || idx} className="p-4 border border-blue-100 rounded-2xl bg-gradient-to-br from-blue-50 to-purple-50 shadow-sm">
+                        <header className="flex items-start justify-between gap-3">
+                          <h3 className="font-semibold text-gray-900">{suggestion.title}</h3>
+                          {typeof suggestion.confidence === 'number' && (
+                            <span className="px-2 py-1 text-xs font-semibold text-blue-700 bg-blue-100 rounded-full">
+                              {(suggestion.confidence * 100).toFixed(0)}% match
+                            </span>
+                          )}
+                        </header>
+                        {suggestion.summary && (
+                          <p className="mt-3 text-sm text-gray-600">
+                            {suggestion.summary}
+                          </p>
+                        )}
+                        {suggestion.link && (
+                          <a
+                            href={suggestion.link}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-3 inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-700"
+                          >
+                            View details
+                            <svg className="w-4 h-4 ml-1" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M17 7l-10 10M8 7h9v9" />
+                            </svg>
+                          </a>
+                        )}
+                      </article>
+                    ))}
                   </div>
-                  <p className="text-gray-700 text-center font-semibold text-lg">
-                    Create a thesis to get AI-powered suggestions
-                  </p>
-                  <p className="text-gray-500 text-center text-sm mt-2">
-                    AI will analyze and provide recommendations
-                  </p>
-                </div>
+                ) : (
+                  <div className="ai-placeholder">
+                    <div className="ai-icon-wrapper">
+                      <svg className="w-16 h-16 mx-auto mb-6 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+                      </svg>
+                    </div>
+                    <p className="text-gray-700 text-center font-semibold text-lg">
+                      Create a thesis to get AI-powered suggestions
+                    </p>
+                    <p className="text-gray-500 text-center text-sm mt-2">
+                      AI will analyze and provide recommendations once data is available
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="dashboard-card stats-card">
               <div className="card-header">
-                <h2 className="card-title">Quick Stats</h2>
+                <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
+                  <div>
+                    <h2 className="card-title">Quick Stats</h2>
+                    {lastSyncedDisplay && (
+                      <p className="text-xs text-white/80">
+                        Last synced {lastSyncedDisplay}
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
-              <div className="card-body">
+              <div className="card-body space-y-8">
                 <div className="stats-grid">
                   <div className="stat-item">
-                    <div className="stat-value">0</div>
+                    <div className="stat-value">{activeDeals}</div>
                     <div className="stat-label">Active Deals</div>
                   </div>
                   <div className="stat-item">
-                    <div className="stat-value">0</div>
+                    <div className="stat-value">{companiesReviewed}</div>
                     <div className="stat-label">Companies Reviewed</div>
                   </div>
                   <div className="stat-item">
-                    <div className="stat-value">0</div>
+                    <div className="stat-value">{matchesFound}</div>
                     <div className="stat-label">Matches Found</div>
                   </div>
                 </div>
+
+                {stageSummary.length > 0 && (
+                  <div>
+                    <h3 className="text-sm font-semibold text-gray-600 uppercase tracking-wide mb-3">
+                      Pipeline Stage Distribution
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {stageSummary.map((stage) => (
+                        <div
+                          key={stage.key}
+                          className="px-4 py-3 rounded-2xl bg-white border border-gray-100 shadow-sm flex items-center justify-between"
+                        >
+                          <span className="text-sm font-medium text-gray-600">{stage.label}</span>
+                          <span className="text-lg font-semibold text-gray-900">{stage.count}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
