@@ -52,6 +52,28 @@ export const useUserStore = create((set, get) => ({
     }
   },
 
+  async ensureUser() {
+    const current = get().user;
+    if (current) {
+      return current;
+    }
+    // Try to get from auth store first
+    const { user: authUser } = useAuthStore.getState();
+    if (authUser) {
+      const initializedUser = {
+        ...authUser,
+        industries: Array.isArray(authUser.industries) ? authUser.industries : [],
+        currentAssets: Array.isArray(authUser.currentAssets) ? authUser.currentAssets : [],
+        recentExits: Array.isArray(authUser.recentExits) ? authUser.recentExits : [],
+      };
+      set({ user: initializedUser });
+      return initializedUser;
+    }
+    // Load from API if not in either store
+    await get().loadUser();
+    return get().user;
+  },
+
   updateLocal(field, value) {
     const curr = get().user || {};
     set({ user: { ...curr, [field]: value } });
