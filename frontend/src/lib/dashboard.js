@@ -9,8 +9,8 @@ export async function apiSaveDashboard(payload) {
   return httpPut('/api/dashboard', payload);
 }
 
-export async function apiSyncDashboard(dealsPayload) {
-  return httpPost('/api/dashboard/sync', dealsPayload);
+export async function apiSyncDashboard(targetsPayload) {
+  return httpPost('/api/dashboard/sync', targetsPayload);
 }
 
 export async function apiGetDashboardSnapshot(name = 'default') {

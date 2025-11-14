@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import { Link } from 'react-router-dom';
-import { useDealStore } from '../stores/dealStore.js';
+import { useTargetStore } from '../stores/targetStore.js';
 
 const STAGES = [
   { id: 'outreach', label: 'Outreach', color: 'bg-sky-50 border-sky-200', accent: 'bg-sky-100 text-sky-800' },
@@ -16,42 +16,45 @@ function slugify(name) {
   return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
-function DealCard({ deal, onDelete }) {
+function DealCard({ target, onDelete }) {
   return (
     <div
       className="bg-white rounded-lg shadow p-3 border border-gray-100 hover:shadow-md transition relative"
       draggable
       onDragStart={(e) => {
-        e.dataTransfer.setData('text/plain', deal.id);
+        e.dataTransfer.setData('text/plain', target.id);
         e.dataTransfer.effectAllowed = 'move';
       }}
     >
       <button
         onClick={(e) => {
           e.stopPropagation();
-          onDelete(deal.id, deal.company);
+          onDelete(target.id, target.company);
         }}
         className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-500 transition-colors"
-        aria-label="Delete deal"
+        aria-label="Delete target"
       >
         <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
         </svg>
       </button>
       <div className="font-semibold text-gray-900 mb-2 pr-6">
-        <Link to={`/company/${slugify(deal.company)}`} className="hover:underline">
-          {deal.company}
+        <Link to={`/company/${slugify(target.company)}`} className="hover:underline">
+          {target.company}
         </Link>
       </div>
-      <div className="text-sm text-gray-600 mb-2">{deal.description}</div>
+      <div className="text-sm text-gray-600 mb-2">{target.description || 'No description'}</div>
+      {target.industry && (
+        <div className="text-xs text-gray-500 mb-1">Industry: {target.industry}</div>
+      )}
       <div className="text-xs text-gray-500">
-        Last outreached: {deal.lastContacted || 'No date'}
+        Last contacted: {target.lastContacted ? new Date(target.lastContacted).toLocaleDateString() : 'Not yet'}
       </div>
     </div>
   );
 }
 
-function Column({ stage, deals, onDropDeal, onDeleteDeal }) {
+function Column({ stage, targets, onDropTarget, onDeleteTarget }) {
   return (
     <div
       className={`w-72 shrink-0 rounded-xl border ${stage.color} p-3`}
@@ -62,16 +65,16 @@ function Column({ stage, deals, onDropDeal, onDeleteDeal }) {
       onDrop={(e) => {
         e.preventDefault();
         const id = e.dataTransfer.getData('text/plain');
-        if (id) onDropDeal(id, stage.id);
+        if (id) onDropTarget(id, stage.id);
       }}
     >
       <div className="flex items-center justify-between mb-3">
         <div className={`px-3 py-1 rounded-full text-base font-bold ${stage.accent}`}>{stage.label}</div>
-        <span className="text-sm text-gray-500">{deals.length}</span>
+        <span className="text-sm text-gray-500">{targets.length}</span>
       </div>
       <div className="space-y-3">
-        {deals.map((d) => (
-          <DealCard key={d.id} deal={d} onDelete={onDeleteDeal} />
+        {targets.map((t) => (
+          <DealCard key={t.id} target={t} onDelete={onDeleteTarget} />
         ))}
       </div>
     </div>
@@ -80,80 +83,70 @@ function Column({ stage, deals, onDropDeal, onDeleteDeal }) {
 
 function DealTracker() {
   const [query, setQuery] = useState('');
-  const [deleteModal, setDeleteModal] = useState(null); // { dealId, companyName } or null
-  const dealsById = useDealStore((state) => state.deals);
-  const loading = useDealStore((state) => state.loading);
-  const error = useDealStore((state) => state.error);
-  const loadDeals = useDealStore((state) => state.loadDeals);
-  const addDeal = useDealStore((state) => state.addDeal);
-  const updateDeal = useDealStore((state) => state.updateDeal);
-  const deleteDeal = useDealStore((state) => state.deleteDeal);
+  const [deleteModal, setDeleteModal] = useState(null); // { targetId, companyName } or null
+  const { pipelineTargets, loading, error, loadPipelineTargets, updateTarget, deleteTarget } = useTargetStore();
 
-  const loadDealsRef = useRef(loadDeals);
+  const loadPipelineTargetsRef = useRef(loadPipelineTargets);
 
   useEffect(() => {
-    loadDealsRef.current = loadDeals;
-  }, [loadDeals]);
+    loadPipelineTargetsRef.current = loadPipelineTargets;
+  }, [loadPipelineTargets]);
 
   useEffect(() => {
-    loadDealsRef.current().catch(() => {});
+    loadPipelineTargetsRef.current().catch(() => {});
   }, []);
 
-  const filteredDeals = useMemo(() => {
+  const filteredTargets = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return dealsById;
-    const next = {};
-    for (const [id, d] of Object.entries(dealsById)) {
-      const matchesName = d.company.toLowerCase().includes(q);
-      const matchesStage = d.stage.toLowerCase().includes(q);
-      if (matchesName || matchesStage) next[id] = d;
-    }
-    return next;
-  }, [dealsById, query]);
+    if (!q) return pipelineTargets;
+    return pipelineTargets.filter(t => {
+      const company = t.name || '';
+      const stage = t.stage || '';
+      return company.toLowerCase().includes(q) || stage.toLowerCase().includes(q);
+    });
+  }, [pipelineTargets, query]);
 
   const listByStage = useMemo(() => {
     const groups = { outreach: [], engaged: [], diligence: [], ioi: [], loi: [] };
-    for (const d of Object.values(filteredDeals)) groups[d.stage]?.push(d);
-    return groups;
-  }, [filteredDeals]);
-
-  const handleDrop = async (dealId, newStage) => {
-    const deal = dealsById[dealId];
-    if (!deal || deal.stage === newStage) return;
-    try {
-      await updateDeal(dealId, { stage: newStage });
-    } catch (err) {
-      // Error handled by store, just logging here for linting purposes
-      console.error('Failed to update deal:', err);
-    }
-  };
-
-  const addCompany = async () => {
-    try {
-      await addDeal({
-        company: 'NewCo, Inc.',
-        stage: 'outreach',
-        description: 'A new company added to the pipeline.',
-        lastContacted: null,
+    for (const t of filteredTargets) {
+      const stage = t.stage || 'outreach';
+      if (groups[stage]) groups[stage].push({
+        id: t._id || t.id,
+        company: t.name,
+        stage: t.stage,
+        description: t.description || '',
+        lastContacted: t.lastContacted || null,
+        industry: t.industry,
+        location: t.location,
+        headcount: t.headcount,
+        score: t.score,
       });
+    }
+    return groups;
+  }, [filteredTargets]);
+
+  const handleDrop = async (targetId, newStage) => {
+    const target = pipelineTargets.find(t => (t._id === targetId || t.id === targetId));
+    if (!target || target.stage === newStage) return;
+    try {
+      await updateTarget(targetId, { stage: newStage });
     } catch (err) {
-      // Error handled by store, still logging here for linting purposes
-      console.error('Failed to add deal:', err);
+      console.error('Failed to update target:', err);
     }
   };
 
-  const handleDeleteClick = (dealId, companyName) => {
-    setDeleteModal({ dealId, companyName });
+  const handleDeleteClick = (targetId, companyName) => {
+    setDeleteModal({ targetId, companyName });
   };
 
   const handleDeleteConfirm = async () => {
     if (!deleteModal) return;
     try {
-      await deleteDeal(deleteModal.dealId);
+      // Remove from pipeline by setting stage to null (moves back to Top Targets)
+      await updateTarget(deleteModal.targetId, { stage: null });
       setDeleteModal(null);
     } catch (err) {
-      // Error handled by store
-      console.error('Failed to delete deal:', err);
+      console.error('Failed to remove target from pipeline:', err);
     }
   };
 
@@ -169,6 +162,7 @@ function DealTracker() {
           <div>
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Deal Tracker</h1>
             <p className="text-gray-600 mt-1">Visualize your sourcing pipeline</p>
+            <p className="text-sm text-gray-500 mt-1">Select targets from Top Targets to add them to your pipeline</p>
           </div>
           <div className="flex items-center gap-3 w-full sm:w-auto">
             <input
@@ -177,9 +171,6 @@ function DealTracker() {
               placeholder="Search by company or stage..."
               className="w-full sm:w-72 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-2"
             />
-            <Button onClick={addCompany} variant="secondary" disabled={loading}>
-              {loading ? 'Loading...' : 'Add Company'}
-            </Button>
           </div>
         </div>
 
@@ -189,9 +180,16 @@ function DealTracker() {
           </div>
         )}
 
-        {loading && Object.keys(dealsById).length === 0 && (
+        {loading && pipelineTargets.length === 0 && (
           <div className="text-center py-12 text-gray-500">
-            Loading deals...
+            Loading pipeline targets...
+          </div>
+        )}
+
+        {!loading && pipelineTargets.length === 0 && (
+          <div className="text-center py-12">
+            <p className="text-gray-500 mb-4">No targets in your pipeline yet.</p>
+            <p className="text-sm text-gray-400">Go to <Link to="/targets" className="text-blue-600 hover:underline">Top Targets</Link> to select companies for outreach.</p>
           </div>
         )}
 
@@ -201,9 +199,9 @@ function DealTracker() {
               <Column 
                 key={s.id} 
                 stage={s} 
-                deals={listByStage[s.id] || []} 
-                onDropDeal={handleDrop}
-                onDeleteDeal={handleDeleteClick}
+                targets={listByStage[s.id] || []} 
+                onDropTarget={handleDrop}
+                onDeleteTarget={handleDeleteClick}
               />
             ))}
           </div>
@@ -219,9 +217,9 @@ function DealTracker() {
               className="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4"
               onClick={(e) => e.stopPropagation()}
             >
-              <h2 className="text-xl font-bold text-gray-900 mb-4">Delete Deal</h2>
+              <h2 className="text-xl font-bold text-gray-900 mb-4">Remove from Pipeline</h2>
               <p className="text-gray-600 mb-6">
-                Are you sure you want to remove <span className="font-semibold">{deleteModal.companyName}</span> from deal tracking? This action cannot be undone.
+                Are you sure you want to remove <span className="font-semibold">{deleteModal.companyName}</span> from your pipeline? This will move it back to Top Targets. This action cannot be undone.
               </p>
               <div className="flex justify-end gap-3">
                 <Button 
@@ -231,12 +229,12 @@ function DealTracker() {
                 >
                   Cancel
                 </Button>
-                <Button 
+                  <Button 
                   variant="primary" 
                   onClick={handleDeleteConfirm}
                   className="px-2 py-1 text-sm bg-red-600 hover:bg-red-700 text-white"
                 >
-                  Yes, Delete
+                  Yes, Remove
                 </Button>
               </div>
             </div>
