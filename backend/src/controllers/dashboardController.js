@@ -1,8 +1,6 @@
 import Dashboard from '../models/Dashboard.js';
 import Asset from '../models/Asset.js';
-import TopTarget from '../models/TopTarget.js';
-import PortfolioAsset from '../models/PortfolioAsset.js';
-import Deal from '../models/Deal.js';
+import Target from '../models/Target.js';
 
 function assertDBConnected() {
   if (!Dashboard.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
@@ -126,8 +124,8 @@ export async function upsertDashboard(req, res, next) {
   }
 }
 
-function computeFromDeals(deals = []) {
-  if (!Array.isArray(deals) || deals.length === 0) {
+function computeFromTargets(targets = []) {
+  if (!Array.isArray(targets) || targets.length === 0) {
     return {
       pipelineStages: normalizePipelineStages(),
       activeDeals: 0,
@@ -136,11 +134,9 @@ function computeFromDeals(deals = []) {
     };
   }
 
-  const normalizedDeals = deals.map((deal) => ({
-    stage: (deal.stage || 'outreach').toLowerCase(),
-    isMatch: Boolean(deal.isMatch) || ['ioi', 'loi'].includes((deal.stage || '').toLowerCase()),
-    isActive: deal.isActive ?? !['closed', 'lost', 'archived'].includes((deal.stage || '').toLowerCase()),
-  }));
+  // Separate targets in pipeline from those not in pipeline
+  const pipelineTargets = targets.filter(t => t.stage !== null && t.stage !== undefined);
+  const allTargets = targets; // All targets count as "companies reviewed"
 
   const DEFAULT_PIPELINE_STAGES = ['outreach', 'engaged', 'diligence', 'ioi', 'loi'];
   const stageCounts = DEFAULT_PIPELINE_STAGES.reduce((acc, stage) => {
@@ -148,16 +144,17 @@ function computeFromDeals(deals = []) {
     return acc;
   }, {});
 
-  let activeDeals = 0;
   let matchesFound = 0;
 
-  for (const deal of normalizedDeals) {
-    if (stageCounts[deal.stage] === undefined) {
-      stageCounts[deal.stage] = 0;
+  for (const target of pipelineTargets) {
+    const stage = (target.stage || 'outreach').toLowerCase();
+    if (stageCounts[stage] !== undefined) {
+      stageCounts[stage] += 1;
     }
-    stageCounts[deal.stage] += 1;
-    if (deal.isActive) activeDeals += 1;
-    if (deal.isMatch) matchesFound += 1;
+    // IOI and LOI are considered matches
+    if (['ioi', 'loi'].includes(stage)) {
+      matchesFound += 1;
+    }
   }
 
   const pipelineStages = Object.entries(stageCounts).map(([stage, count]) => ({
@@ -167,20 +164,20 @@ function computeFromDeals(deals = []) {
 
   return {
     pipelineStages,
-    activeDeals,
-    companiesReviewed: normalizedDeals.length,
+    activeDeals: pipelineTargets.length,
+    companiesReviewed: allTargets.length,
     matchesFound,
   };
 }
 
-export async function syncDashboardFromDeals(req, res, next) {
+export async function syncDashboardFromTargets(req, res, next) {
   try {
     assertDBConnected();
     const userId = req.userId || req.params.userId;
-    const { deals = [], metadata = {} } = req.body || {};
+    const { targets = [], metadata = {} } = req.body || {};
     const name = (req.body?.name || 'default').trim() || 'default';
 
-    const computed = computeFromDeals(deals);
+    const computed = computeFromTargets(targets);
 
     const dashboard = await Dashboard.findOneAndUpdate(
       { user: userId, name },
@@ -194,7 +191,7 @@ export async function syncDashboardFromDeals(req, res, next) {
           companiesReviewed: computed.companiesReviewed,
           matchesFound: computed.matchesFound,
           metadata: {
-            lastSyncedFrom: metadata.lastSyncedFrom || 'deal-tracker',
+            lastSyncedFrom: metadata.lastSyncedFrom || 'targets',
             lastSyncedAt: metadata.lastSyncedAt ? new Date(metadata.lastSyncedAt) : new Date(),
           },
         },
@@ -237,54 +234,53 @@ export async function getDashboardSnapshot(req, res, next) {
 
     const summary = dashboard.toSummary();
 
-    const [portfolioCount, topTargetCount, assetCount, deals] = await Promise.all([
-      PortfolioAsset.countDocuments({ user: userId }).catch(() => 0),
-      TopTarget.countDocuments({ user: userId }),
+    const [assetCount, allTargets] = await Promise.all([
       Asset.countDocuments({ userId }),
-      Deal.find({ user: userId }).catch(() => []),
+      Target.find({ userId }).catch(() => []),
     ]);
 
-    // Count deals by stage
+    // Separate targets in pipeline from those not in pipeline
+    const pipelineTargets = allTargets.filter(t => t.stage !== null && t.stage !== undefined);
+    const totalTargets = allTargets.length;
+    const totalPipelineTargets = pipelineTargets.length;
+
+    // Count targets by stage
     const DEFAULT_PIPELINE_STAGES = ['outreach', 'engaged', 'diligence', 'ioi', 'loi'];
-    const dealStageCounts = DEFAULT_PIPELINE_STAGES.reduce((acc, stage) => {
+    const targetStageCounts = DEFAULT_PIPELINE_STAGES.reduce((acc, stage) => {
       acc[stage] = 0;
       return acc;
     }, {});
 
-    for (const deal of deals) {
-      const stage = deal.stage || 'outreach';
-      if (dealStageCounts[stage] !== undefined) {
-        dealStageCounts[stage] += 1;
+    for (const target of pipelineTargets) {
+      const stage = target.stage || 'outreach';
+      if (targetStageCounts[stage] !== undefined) {
+        targetStageCounts[stage] += 1;
       }
     }
 
-    const dealPipelineStages = Object.entries(dealStageCounts).map(([stage, count]) => ({
+    const targetPipelineStages = Object.entries(targetStageCounts).map(([stage, count]) => ({
       stage,
       count,
     }));
 
-    const totalDeals = deals.length;
-    // TODO: If we need to distinguish active vs inactive deals later, we can add logic here
-    // to filter deals by status (e.g., exclude archived/closed deals) and create activeDealsCount
-    // const activeDealsCount = totalDeals; // All deals are considered active
-    const matchesFromDeals = dealStageCounts.ioi + dealStageCounts.loi; // IOI and LOI are matches
+    const matchesFromTargets = targetStageCounts.ioi + targetStageCounts.loi; // IOI and LOI are matches
 
     // Use DB counts when stored values are 0 or missing (snapshot should reflect current state)
-    // Prefer deal counts over other sources since deals are the primary pipeline data
+    // Prefer target counts since targets are the primary data
     const computedActiveDeals = (typeof summary.activeDeals === 'number' && summary.activeDeals > 0) 
       ? summary.activeDeals 
-      : totalDeals || topTargetCount;
+      : totalPipelineTargets;
     
     const computedCompaniesReviewed = (typeof summary.companiesReviewed === 'number' && summary.companiesReviewed > 0)
-      ? Math.max(summary.companiesReviewed, totalDeals || portfolioCount + topTargetCount)
-      : totalDeals || portfolioCount + topTargetCount;
+      ? Math.max(summary.companiesReviewed, totalTargets)
+      : totalTargets;
     
     const computedMatchesFound = (typeof summary.matchesFound === 'number' && summary.matchesFound > 0)
-      ? Math.max(summary.matchesFound, matchesFromDeals || Math.floor(assetCount / 2))
-      : matchesFromDeals || Math.floor(assetCount / 2);
+      ? Math.max(summary.matchesFound, matchesFromTargets || Math.floor(assetCount / 2))
+      : matchesFromTargets || Math.floor(assetCount / 2);
 
-    // Use deal pipeline stages if we have deals, otherwise use stored stages
-    const pipelineStagesToUse = totalDeals > 0 ? dealPipelineStages : summary.pipelineStages;
+    // Use target pipeline stages if we have pipeline targets, otherwise use stored stages
+    const pipelineStagesToUse = totalPipelineTargets > 0 ? targetPipelineStages : summary.pipelineStages;
 
     const enriched = deriveStats({
       baseline: summary,

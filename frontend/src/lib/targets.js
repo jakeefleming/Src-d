@@ -1,18 +1,36 @@
 import { httpGet, httpPost, httpPut, httpDelete } from './http.js';
 
-export async function apiListTargets(userId) {
-  return httpGet(`/api/users/${userId}/targets`);
+// Get all targets
+export async function apiListTargets() {
+  return httpGet('/api/targets');
 }
 
-export async function apiCreateTarget(userId, payload) {
-  return httpPost(`/api/users/${userId}/targets`, payload);
+// Get only targets in pipeline (for Deal Tracker)
+export async function apiListPipelineTargets() {
+  return httpGet('/api/targets/pipeline');
 }
 
-export async function apiUpdateTarget(userId, id, payload) {
-  return httpPut(`/api/users/${userId}/targets/${id}`, payload);
+// Get only top targets not in pipeline
+export async function apiListTopTargets() {
+  return httpGet('/api/targets/top');
 }
 
-export async function apiDeleteTarget(userId, id) {
-  return httpDelete(`/api/users/${userId}/targets/${id}`);
+// Create a new target
+export async function apiCreateTarget(payload) {
+  return httpPost('/api/targets', payload);
 }
 
+// Update target
+export async function apiUpdateTarget(id, payload) {
+  return httpPut(`/api/targets/${id}`, payload);
+}
+
+// Move target to pipeline (set stage to 'outreach')
+export async function apiMoveTargetToPipeline(id) {
+  return httpPost(`/api/targets/${id}/move-to-pipeline`);
+}
+
+// Delete target
+export async function apiDeleteTarget(id) {
+  return httpDelete(`/api/targets/${id}`);
+}
