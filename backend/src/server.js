@@ -10,6 +10,7 @@ import uploadRoutes from './routes/uploadRoutes.js';
 import portfolioRoutes from './routes/portfolioRoutes.js';
 import topTargetRoutes from './routes/topTargetRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import dealRoutes from './routes/dealRoutes.js';
 
 dotenv.config();
 
@@ -40,6 +41,7 @@ app.use('/api/portfolio', assetRoutes);
 app.use('/api/users/:userId/uploads', uploadRoutes);
 app.use('/api/users/:userId/portfolio', portfolioRoutes);
 app.use('/api/users/:userId/targets', topTargetRoutes);
+app.use('/api/users/:userId/deals', dealRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 
 // Start
