@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import { Link } from 'react-router-dom';
+import { useDealStore } from '../stores/dealStore.js';
 
 const STAGES = [
   { id: 'outreach', label: 'Outreach', color: 'bg-sky-50 border-sky-200', accent: 'bg-sky-100 text-sky-800' },
@@ -15,17 +16,29 @@ function slugify(name) {
   return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
-function DealCard({ deal }) {
+function DealCard({ deal, onDelete }) {
   return (
     <div
-      className="bg-white rounded-lg shadow p-3 border border-gray-100 hover:shadow-md transition"
+      className="bg-white rounded-lg shadow p-3 border border-gray-100 hover:shadow-md transition relative"
       draggable
       onDragStart={(e) => {
         e.dataTransfer.setData('text/plain', deal.id);
         e.dataTransfer.effectAllowed = 'move';
       }}
     >
-      <div className="font-semibold text-gray-900 mb-2">
+      <button
+        onClick={(e) => {
+          e.stopPropagation();
+          onDelete(deal.id, deal.company);
+        }}
+        className="absolute top-2 right-2 p-1 text-gray-400 hover:text-red-500 transition-colors"
+        aria-label="Delete deal"
+      >
+        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+        </svg>
+      </button>
+      <div className="font-semibold text-gray-900 mb-2 pr-6">
         <Link to={`/company/${slugify(deal.company)}`} className="hover:underline">
           {deal.company}
         </Link>
@@ -38,7 +51,7 @@ function DealCard({ deal }) {
   );
 }
 
-function Column({ stage, deals, onDropDeal }) {
+function Column({ stage, deals, onDropDeal, onDeleteDeal }) {
   return (
     <div
       className={`w-72 shrink-0 rounded-xl border ${stage.color} p-3`}
@@ -58,7 +71,7 @@ function Column({ stage, deals, onDropDeal }) {
       </div>
       <div className="space-y-3">
         {deals.map((d) => (
-          <DealCard key={d.id} deal={d} />
+          <DealCard key={d.id} deal={d} onDelete={onDeleteDeal} />
         ))}
       </div>
     </div>
@@ -67,23 +80,24 @@ function Column({ stage, deals, onDropDeal }) {
 
 function DealTracker() {
   const [query, setQuery] = useState('');
-  const [dealsById, setDealsById] = useState(() => {
-    // mock data (8–10 deals)
-    const seed = [
-      { id: 'd1', company: 'Acme Health', stage: 'outreach', description: 'Developer of AI-driven diagnostics for hospitals. Improving clinical workflows and patient outcomes.', lastContacted: '2025-10-21' },
-      { id: 'd2', company: 'Nimbus AI', stage: 'engaged', description: 'Platform for automated ML operations and model observability. Helps teams deploy and monitor production ML.', lastContacted: '2025-10-28' },
-      { id: 'd3', company: 'GreenGrid Analytics', stage: 'diligence', description: 'AI optimization for distributed energy resources. Enabling smarter grid management and renewable integration.', lastContacted: '2025-11-01' },
-      { id: 'd4', company: 'QuantaBio', stage: 'ioi', description: 'Computational biology platform accelerating preclinical R&D. Streamlining drug discovery pipelines.', lastContacted: '2025-10-18' },
-      { id: 'd5', company: 'LedgerLens', stage: 'loi', description: 'AI-powered financial risk analytics for mid-market lenders. Real-time credit assessment and fraud detection.', lastContacted: '2025-10-30' },
-      { id: 'd6', company: 'Cobalt Robotics', stage: 'outreach', description: 'Autonomous inspection and safety robots for industrial sites. Reducing workplace hazards and operational costs.', lastContacted: null },
-      { id: 'd7', company: 'Harbor AI', stage: 'engaged', description: 'Behavioral anomaly detection for cloud-native environments. Advanced threat detection and security monitoring.', lastContacted: '2025-10-20' },
-      { id: 'd8', company: 'ClarityCare', stage: 'diligence', description: 'AI triage assistant improving patient intake efficiency. Optimizing healthcare workflows and reducing wait times.', lastContacted: '2025-11-02' },
-      { id: 'd9', company: 'BlueSky Vision', stage: 'outreach', description: 'Computer vision solutions for retail analytics. Enhancing customer experience through intelligent store insights.', lastContacted: null },
-    ];
-    const map = {};
-    for (const d of seed) map[d.id] = d;
-    return map;
-  });
+  const [deleteModal, setDeleteModal] = useState(null); // { dealId, companyName } or null
+  const dealsById = useDealStore((state) => state.deals);
+  const loading = useDealStore((state) => state.loading);
+  const error = useDealStore((state) => state.error);
+  const loadDeals = useDealStore((state) => state.loadDeals);
+  const addDeal = useDealStore((state) => state.addDeal);
+  const updateDeal = useDealStore((state) => state.updateDeal);
+  const deleteDeal = useDealStore((state) => state.deleteDeal);
+
+  const loadDealsRef = useRef(loadDeals);
+
+  useEffect(() => {
+    loadDealsRef.current = loadDeals;
+  }, [loadDeals]);
+
+  useEffect(() => {
+    loadDealsRef.current().catch(() => {});
+  }, []);
 
   const filteredDeals = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -103,27 +117,48 @@ function DealTracker() {
     return groups;
   }, [filteredDeals]);
 
-  const handleDrop = (dealId, newStage) => {
-    setDealsById((prev) => {
-      const deal = prev[dealId];
-      if (!deal || deal.stage === newStage) return prev;
-      return { ...prev, [dealId]: { ...deal, stage: newStage } };
-    });
+  const handleDrop = async (dealId, newStage) => {
+    const deal = dealsById[dealId];
+    if (!deal || deal.stage === newStage) return;
+    try {
+      await updateDeal(dealId, { stage: newStage });
+    } catch (err) {
+      // Error handled by store, just logging here for linting purposes
+      console.error('Failed to update deal:', err);
+    }
   };
 
-  const addCompany = () => {
-    // placeholder add - appends a sample deal to Outreach
-    const id = `d${Object.keys(dealsById).length + 1}`;
-    setDealsById((prev) => ({
-      ...prev,
-      [id]: {
-        id,
+  const addCompany = async () => {
+    try {
+      await addDeal({
         company: 'NewCo, Inc.',
         stage: 'outreach',
         description: 'A new company added to the pipeline.',
         lastContacted: null,
-      },
-    }));
+      });
+    } catch (err) {
+      // Error handled by store, still logging here for linting purposes
+      console.error('Failed to add deal:', err);
+    }
+  };
+
+  const handleDeleteClick = (dealId, companyName) => {
+    setDeleteModal({ dealId, companyName });
+  };
+
+  const handleDeleteConfirm = async () => {
+    if (!deleteModal) return;
+    try {
+      await deleteDeal(deleteModal.dealId);
+      setDeleteModal(null);
+    } catch (err) {
+      // Error handled by store
+      console.error('Failed to delete deal:', err);
+    }
+  };
+
+  const handleDeleteCancel = () => {
+    setDeleteModal(null);
   };
 
   return (
@@ -142,22 +177,74 @@ function DealTracker() {
               placeholder="Search by company or stage..."
               className="w-full sm:w-72 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-2"
             />
-            <Button onClick={addCompany} variant="secondary">Add Company</Button>
+            <Button onClick={addCompany} variant="secondary" disabled={loading}>
+              {loading ? 'Loading...' : 'Add Company'}
+            </Button>
           </div>
         </div>
+
+        {error && (
+          <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
+            {error}
+          </div>
+        )}
+
+        {loading && Object.keys(dealsById).length === 0 && (
+          <div className="text-center py-12 text-gray-500">
+            Loading deals...
+          </div>
+        )}
 
         <div className="overflow-x-auto pb-4">
           <div className="flex gap-4 min-w-max">
             {STAGES.map((s) => (
-              <Column key={s.id} stage={s} deals={listByStage[s.id] || []} onDropDeal={handleDrop} />
+              <Column 
+                key={s.id} 
+                stage={s} 
+                deals={listByStage[s.id] || []} 
+                onDropDeal={handleDrop}
+                onDeleteDeal={handleDeleteClick}
+              />
             ))}
           </div>
         </div>
+
+        {/* Delete Confirmation Modal */}
+        {deleteModal && (
+          <div 
+            className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50"
+            onClick={handleDeleteCancel}
+          >
+            <div 
+              className="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h2 className="text-xl font-bold text-gray-900 mb-4">Delete Deal</h2>
+              <p className="text-gray-600 mb-6">
+                Are you sure you want to remove <span className="font-semibold">{deleteModal.companyName}</span> from deal tracking? This action cannot be undone.
+              </p>
+              <div className="flex justify-end gap-3">
+                <Button 
+                  variant="secondary" 
+                  onClick={handleDeleteCancel}
+                  className="px-2 py-1 text-sm"
+                >
+                  Cancel
+                </Button>
+                <Button 
+                  variant="primary" 
+                  onClick={handleDeleteConfirm}
+                  className="px-2 py-1 text-sm bg-red-600 hover:bg-red-700 text-white"
+                >
+                  Yes, Delete
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
 }
 
 export default DealTracker;
-
-
