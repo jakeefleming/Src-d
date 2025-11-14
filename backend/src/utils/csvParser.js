@@ -118,12 +118,12 @@ function parseCSVLine(line) {
 }
 
 /**
- * Convert parsed company data to TopTarget format
+ * Convert parsed company data to Target format
  * @param {Object} companyData - Parsed company data
  * @param {string} userId - User ID to associate with
- * @returns {Object} TopTarget document data
+ * @returns {Object} Target document data
  */
-export function companyToTopTarget(companyData, userId) {
+export function companyToTarget(companyData, userId) {
   // Extract description from products or other fields
   const descriptionParts = [];
   if (companyData.products) {
@@ -166,7 +166,7 @@ export function companyToTopTarget(companyData, userId) {
   }
 
   return {
-    user: userId,
+    userId: userId,
     name: companyData.name,
     industry: industry || 'Uncategorized',
     location: companyData.location || '',
@@ -174,6 +174,7 @@ export function companyToTopTarget(companyData, userId) {
     score: score,
     description: descriptionParts.join(' | ') || '',
     featured: false, // Will be set to true for top 3 by score
+    stage: null, // Not in pipeline initially
   };
 }
 

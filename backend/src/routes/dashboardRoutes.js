@@ -3,7 +3,7 @@ import { authenticate } from '../middleware/auth.js';
 import {
   getDashboard,
   upsertDashboard,
-  syncDashboardFromDeals,
+  syncDashboardFromTargets,
   deleteDashboard,
   getDashboardSnapshot,
 } from '../controllers/dashboardController.js';
@@ -15,7 +15,7 @@ router.use(authenticate);
 router.get('/', getDashboard);
 router.get('/snapshot', getDashboardSnapshot);
 router.put('/', upsertDashboard);
-router.post('/sync', syncDashboardFromDeals);
+router.post('/sync', syncDashboardFromTargets);
 router.delete('/', deleteDashboard);
 
 export default router;

@@ -7,10 +7,8 @@ import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
 import assetRoutes from './routes/assetRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
-import portfolioRoutes from './routes/portfolioRoutes.js';
-import topTargetRoutes from './routes/topTargetRoutes.js';
+import targetRoutes from './routes/targetRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
-import dealRoutes from './routes/dealRoutes.js';
 
 dotenv.config();
 
@@ -39,9 +37,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/portfolio', assetRoutes);
 app.use('/api/users/:userId/uploads', uploadRoutes);
-app.use('/api/users/:userId/portfolio', portfolioRoutes);
-app.use('/api/users/:userId/targets', topTargetRoutes);
-app.use('/api/users/:userId/deals', dealRoutes);
+app.use('/api/targets', targetRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 
 // Start

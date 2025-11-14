@@ -87,13 +87,13 @@ export const useDashboardStore = create((set, get) => ({
     }
   },
 
-  async syncFromDeals({ deals = [], metadata = {}, name } = {}) {
+  async syncFromTargets({ targets = [], metadata = {}, name } = {}) {
     const state = get();
     set({ syncing: true, error: null });
     try {
       const data = await apiSyncDashboard({
         name: name || state.name || 'default',
-        deals,
+        targets,
         thesis: state.thesisDraft,
         metadata,
       });

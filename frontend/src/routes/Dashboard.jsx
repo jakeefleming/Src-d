@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react';
 import Header from '../components/Header';
 import { useDashboardStore } from '../stores/dashboardStore.js';
+import { useTargetStore } from '../stores/targetStore.js';
 import './Dashboard.css';
 
 function Dashboard() {
@@ -19,16 +20,36 @@ function Dashboard() {
   const fetchDashboard = useDashboardStore((state) => state.fetchDashboard);
   const saveDashboard = useDashboardStore((state) => state.saveDashboard);
   const refreshSnapshot = useDashboardStore((state) => state.refreshSnapshot);
+  const { targets, loadTargets } = useTargetStore();
 
   const fetchDashboardRef = useRef(fetchDashboard);
+  const refreshSnapshotRef = useRef(refreshSnapshot);
 
   useEffect(() => {
     fetchDashboardRef.current = fetchDashboard;
-  }, [fetchDashboard]);
+    refreshSnapshotRef.current = refreshSnapshot;
+  }, [fetchDashboard, refreshSnapshot]);
 
+  // Initial load: fetch dashboard and targets
   useEffect(() => {
-    fetchDashboardRef.current().catch(() => {});
+    const init = async () => {
+      try {
+        await Promise.all([
+          fetchDashboardRef.current().catch(() => {}),
+          loadTargets().catch(() => {}),
+        ]);
+        // After loading, refresh snapshot to sync with current targets
+        await refreshSnapshotRef.current().catch(() => {});
+      } catch (err) {
+        console.error('Failed to initialize dashboard:', err);
+      }
+    };
+    init();
   }, []);
+
+  // Note: We don't auto-refresh on every target change to avoid excessive API calls
+  // The user can click "Refresh Stats" to manually sync, or the stats will update
+  // when they navigate back to the dashboard
 
   const stageSummary = useMemo(() => {
     if (!Array.isArray(pipelineStages) || pipelineStages.length === 0) return [];
@@ -60,6 +81,9 @@ function Dashboard() {
 
   const handleRefresh = async () => {
     try {
+      // First reload targets to get latest data
+      await loadTargets();
+      // Then refresh snapshot which will compute stats from targets
       await refreshSnapshot();
     } catch {
       // error state already handled in store

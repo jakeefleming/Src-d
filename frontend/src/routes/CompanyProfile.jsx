@@ -2,8 +2,15 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
+import { useTargetStore } from '../stores/targetStore';
 
-const STAGES = ['Outreach', 'Engaged', 'Diligence', 'IOI', 'LOI'];
+const STAGES = [
+  { label: 'Outreach', value: 'outreach' },
+  { label: 'Engaged', value: 'engaged' },
+  { label: 'Diligence', value: 'diligence' },
+  { label: 'IOI', value: 'ioi' },
+  { label: 'LOI', value: 'loi' },
+];
 const CONTACT_STATUS = ['No Contact', 'Reached Out', 'In Contact'];
 const STATUS_COLORS = {
   'No Contact': 'bg-gray-100 text-gray-700',
@@ -15,97 +22,62 @@ function slugify(name) {
   return (name || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
 }
 
-const MOCK_COMPANIES = [
-  {
-    id: 'acme-health',
-    name: 'Acme Health',
-    industry: 'Healthcare',
-    size: '120 employees',
-    location: 'Boston, MA',
-    summary:
-      'Developer of AI-driven diagnostics for hospitals. Improving clinical workflows and patient outcomes with real-time decision support.',
-    stage: 'Engaged',
-    contacts: [
-      {
-        id: 'c1',
-        name: 'Jane Doe',
-        title: 'Head of Partnerships',
-        email: 'jane@acmehealth.com',
-        status: 'In Contact',
-        photo: 'https://randomuser.me/api/portraits/women/12.jpg',
-        lastOutreached: '2025-10-28',
-      },
-      {
-        id: 'c2',
-        name: 'Michael Chen',
-        title: 'COO',
-        email: 'mchen@acmehealth.com',
-        status: 'Reached Out',
-        photo: 'https://randomuser.me/api/portraits/men/32.jpg',
-        lastOutreached: '2025-10-25',
-      },
-    ],
-  },
-  {
-    id: 'nimbus-ai',
-    name: 'Nimbus AI',
-    industry: 'Software',
-    size: '240 employees',
-    location: 'San Francisco, CA',
-    summary:
-      'Platform for automated ML operations and model observability. Helps teams deploy, monitor, and govern production ML at scale.',
-    stage: 'Diligence',
-    contacts: [
-      {
-        id: 'c1',
-        name: 'Sarah Lee',
-        title: 'VP Business Development',
-        email: 'sarah@nimbus.ai',
-        status: 'No Response',
-        photo: 'https://randomuser.me/api/portraits/women/21.jpg',
-        lastOutreached: null,
-      },
-      {
-        id: 'c2',
-        name: 'Raj Kumar',
-        title: 'CEO',
-        email: 'raj@nimbus.ai',
-        status: 'Reached Out',
-        photo: 'https://randomuser.me/api/portraits/men/45.jpg',
-        lastOutreached: '2025-10-30',
-      },
-    ],
-  },
-];
-
-function fallbackFromId(id) {
-  const name = id.split('-').map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
-  return {
-    id,
-    name,
-    industry: 'Unknown',
-    size: '—',
-    location: '—',
-    summary: 'No detailed profile found. This is a generated placeholder for quick review.',
-    stage: 'Outreach',
-    contacts: [],
-  };
+function deslugify(slug) {
+  return slug.split('-').map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(' ');
 }
+
 
 function CompanyProfile() {
   const params = useParams();
   const navigate = useNavigate();
-  const companyId = (params.id || '').toLowerCase();
-  const company = useMemo(() => {
-    const byId = MOCK_COMPANIES.find((c) => c.id === companyId);
-    if (byId) return byId;
-    // Try by name slug if needed
-    const bySlug = MOCK_COMPANIES.find((c) => slugify(c.name) === companyId);
-    return bySlug || fallbackFromId(companyId);
-  }, [companyId]);
+  const companySlug = (params.id || '').toLowerCase();
+  const { targets, loading, loadTargets, updateTarget, moveToPipeline } = useTargetStore();
+  const [target, setTarget] = useState(null);
+  const [contacts, setContacts] = useState([]);
+  const [updating, setUpdating] = useState(false);
 
-  const [stage, setStage] = useState(company.stage);
-  const [contacts, setContacts] = useState(company.contacts);
+  // Load targets and find the matching one
+  useEffect(() => {
+    loadTargets().catch((err) => {
+      console.error('Failed to load targets:', err);
+    });
+  }, [loadTargets]);
+
+  // Find target by matching slugified name
+  useEffect(() => {
+    if (targets.length > 0) {
+      const found = targets.find((t) => slugify(t.name) === companySlug);
+      setTarget(found || null);
+      setContacts([]); // Reset contacts for now
+    }
+  }, [targets, companySlug]);
+
+  // Handle stage change
+  const handleStageChange = async (newStage) => {
+    if (!target) return;
+
+    setUpdating(true);
+    try {
+      if (target.stage === null && newStage !== null) {
+        // Target not in pipeline yet - move it to pipeline
+        await moveToPipeline(target._id || target.id);
+        // Then update to the specific stage if not outreach
+        if (newStage !== 'outreach') {
+          await updateTarget(target._id || target.id, { stage: newStage });
+        }
+      } else if (target.stage !== null) {
+        // Target already in pipeline - just update stage
+        await updateTarget(target._id || target.id, { stage: newStage });
+      }
+      // Reload targets to get updated data
+      await loadTargets();
+    } catch (err) {
+      console.error('Failed to update target stage:', err);
+      alert('Failed to update deal status. Please try again.');
+    } finally {
+      setUpdating(false);
+    }
+  };
 
   function cycleStatus(current) {
     const index = CONTACT_STATUS.indexOf(current);
@@ -121,11 +93,48 @@ function CompanyProfile() {
     );
   }
 
-  // Log changes immediately for now
-  useEffect(() => {
-    // eslint-disable-next-line no-console
-    console.log('Company profile updated', { id: company.id, stage, contacts });
-  }, [company.id, stage, contacts]);
+  // Show loading or not found state
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header />
+        <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="text-center py-12">
+            <p className="text-gray-500">Loading company profile...</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!target) {
+    const companyName = deslugify(companySlug);
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <Header />
+        <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+          <div className="bg-white rounded-xl shadow p-6 text-center">
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">{companyName}</h1>
+            <p className="text-gray-600 mb-4">Company not found in your targets.</p>
+            <p className="text-sm text-gray-500 mb-6">
+              This company may not have been identified yet, or the URL may be incorrect.
+            </p>
+            <Button variant="secondary" onClick={() => navigate('/targets')}>
+              Go to Top Targets
+            </Button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  const company = {
+    name: target.name,
+    industry: target.industry || 'Uncategorized',
+    size: target.headcount ? `${target.headcount} employees` : '—',
+    location: target.location || '—',
+    summary: target.description || 'No description available.',
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -140,20 +149,52 @@ function CompanyProfile() {
               </p>
               <p className="mt-3 text-gray-700">{company.summary}</p>
             </div>
-            <div className="w-full sm:w-auto">
-              <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
-              <select
-                value={stage}
-                onChange={(e) => setStage(e.target.value)}
-                className="w-full sm:w-64 rounded-lg border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-base px-4 py-3 font-medium"
-              >
-                {STAGES.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {target.stage !== null && target.stage !== undefined ? (
+              <div className="w-full sm:w-auto">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
+                <select
+                  value={target.stage}
+                  onChange={(e) => handleStageChange(e.target.value)}
+                  disabled={updating}
+                  className="w-full sm:w-64 rounded-lg border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-base px-4 py-3 font-medium disabled:opacity-50"
+                >
+                  {STAGES.map((s) => (
+                    <option key={s.value} value={s.value}>
+                      {s.label}
+                    </option>
+                  ))}
+                </select>
+                {updating && (
+                  <p className="text-xs text-gray-500 mt-1">Updating...</p>
+                )}
+              </div>
+            ) : (
+              <div className="w-full sm:w-auto">
+                <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
+                <div className="w-full sm:w-64 rounded-lg border-gray-300 bg-gray-50 text-base px-4 py-3 font-medium text-gray-500 mb-2">
+                  Not in Pipeline
+                </div>
+                <Button
+                  variant="secondary"
+                  onClick={async () => {
+                    setUpdating(true);
+                    try {
+                      await moveToPipeline(target._id || target.id);
+                      await loadTargets();
+                    } catch (err) {
+                      console.error('Failed to move to pipeline:', err);
+                      alert('Failed to move target to pipeline. Please try again.');
+                    } finally {
+                      setUpdating(false);
+                    }
+                  }}
+                  disabled={updating}
+                  className="w-full sm:w-64"
+                >
+                  {updating ? 'Moving...' : 'Move to Pipeline'}
+                </Button>
+              </div>
+            )}
           </div>
         </div>
 
