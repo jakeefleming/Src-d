@@ -1,7 +1,7 @@
 import Upload from '../models/Upload.js';
 import User from '../models/User.js';
-import TopTarget from '../models/TopTarget.js';
-import { parseCSV, companyToTopTarget } from '../utils/csvParser.js';
+import Target from '../models/Target.js';
+import { parseCSV, companyToTarget } from '../utils/csvParser.js';
 
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
@@ -53,17 +53,17 @@ export async function updateUpload(req, res, next) {
         const companies = parseCSV(upload.fileContent);
         
         if (companies.length > 0) {
-          // Convert companies to TopTarget format
-          const targetsData = companies.map(company => companyToTopTarget(company, userId));
+          // Convert companies to Target format
+          const targetsData = companies.map(company => companyToTarget(company, userId));
           
           // Sort by score and mark top 3 as featured
-          targetsData.sort((a, b) => b.score - a.score);
+          targetsData.sort((a, b) => (b.score || 0) - (a.score || 0));
           targetsData.slice(0, 3).forEach(target => {
             target.featured = true;
           });
           
-          // Create TopTarget entries
-          await TopTarget.insertMany(targetsData);
+          // Create Target entries (not in pipeline, so stage is null)
+          await Target.insertMany(targetsData);
         }
       } catch (parseError) {
         console.error('Error processing CSV for upload:', parseError);
