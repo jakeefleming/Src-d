@@ -77,7 +77,9 @@ function Upload() {
       try {
         const id = created?._id || created?.id;
         if (id) setUploadFileContent(id, text);
-      } catch {}
+      } catch {
+        // Ignore error
+      }
 
       // Success - navigate back to uploads page
       navigate('/uploads');
