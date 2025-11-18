@@ -24,11 +24,14 @@ function Dashboard() {
 
   const fetchDashboardRef = useRef(fetchDashboard);
   const refreshSnapshotRef = useRef(refreshSnapshot);
+  const loadTargetsRef = useRef(loadTargets);
+  const lastTargetCountRef = useRef(null);
 
   useEffect(() => {
     fetchDashboardRef.current = fetchDashboard;
     refreshSnapshotRef.current = refreshSnapshot;
-  }, [fetchDashboard, refreshSnapshot]);
+    loadTargetsRef.current = loadTargets;
+  }, [fetchDashboard, refreshSnapshot, loadTargets]);
 
   // Initial load: fetch dashboard and targets
   useEffect(() => {
@@ -36,7 +39,7 @@ function Dashboard() {
       try {
         await Promise.all([
           fetchDashboardRef.current().catch(() => {}),
-          loadTargets().catch(() => {}),
+          loadTargetsRef.current().catch(() => {}),
         ]);
         // After loading, refresh snapshot to sync with current targets
         await refreshSnapshotRef.current().catch(() => {});
@@ -47,9 +50,23 @@ function Dashboard() {
     init();
   }, []);
 
-  // Note: We don't auto-refresh on every target change to avoid excessive API calls
-  // The user can click "Refresh Stats" to manually sync, or the stats will update
-  // when they navigate back to the dashboard
+  // Auto-refresh when targets count actually changes (not on every render)
+  useEffect(() => {
+    // Skip on initial load (lastTargetCountRef is null)
+    if (lastTargetCountRef.current === null) {
+      lastTargetCountRef.current = targets.length;
+      return;
+    }
+
+    // Only refresh if target count actually changed and we're not loading
+    if (lastTargetCountRef.current !== targets.length && !loading) {
+      lastTargetCountRef.current = targets.length;
+      const timeoutId = setTimeout(() => {
+        refreshSnapshotRef.current().catch(() => {});
+      }, 1000); // Debounce by 1 second
+      return () => clearTimeout(timeoutId);
+    }
+  }, [targets.length, loading]);
 
   const stageSummary = useMemo(() => {
     if (!Array.isArray(pipelineStages) || pipelineStages.length === 0) return [];

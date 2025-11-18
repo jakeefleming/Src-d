@@ -31,10 +31,11 @@ function CompanyProfile() {
   const params = useParams();
   const navigate = useNavigate();
   const companySlug = (params.id || '').toLowerCase();
-  const { targets, loading, loadTargets, updateTarget, moveToPipeline } = useTargetStore();
+  const { targets, loading, loadTargets, updateTarget, moveToPipeline, deleteTarget } = useTargetStore();
   const [target, setTarget] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [updating, setUpdating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Load targets and find the matching one
   useEffect(() => {
@@ -76,6 +77,24 @@ function CompanyProfile() {
       alert('Failed to update deal status. Please try again.');
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleDeleteTarget = async () => {
+    if (!target) return;
+    const confirmed = confirm(`Delete ${target.name}? This removes the company from Top Targets and the pipeline.`);
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await deleteTarget(target._id || target.id);
+      await loadTargets();
+      navigate('/targets');
+    } catch (err) {
+      console.error('Failed to delete target:', err);
+      alert('Failed to delete target. Please try again.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -134,14 +153,34 @@ function CompanyProfile() {
     size: target.headcount ? `${target.headcount} employees` : '—',
     location: target.location || '—',
     summary: target.description || 'No description available.',
+    website: target.website || '',
+    revenue: target.revenue || '',
+    scrapedData: target.scrapedData || null,
   };
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-white rounded-xl shadow p-6 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div className="bg-white rounded-xl shadow p-6 mb-6 relative">
+          <button
+            onClick={handleDeleteTarget}
+            disabled={deleting}
+            className="absolute top-4 right-4 p-2 text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            aria-label="Delete target"
+            title="Delete target"
+          >
+            {deleting ? (
+              <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            ) : (
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            )}
+          </button>
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pr-12">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{company.name}</h1>
               <p className="text-gray-600 mt-1">
@@ -149,8 +188,9 @@ function CompanyProfile() {
               </p>
               <p className="mt-3 text-gray-700">{company.summary}</p>
             </div>
-            {target.stage !== null && target.stage !== undefined ? (
-              <div className="w-full sm:w-auto">
+            <div className="w-full sm:w-auto flex flex-col gap-3">
+              {target.stage !== null && target.stage !== undefined ? (
+                <>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
                 <select
                   value={target.stage}
@@ -167,33 +207,123 @@ function CompanyProfile() {
                 {updating && (
                   <p className="text-xs text-gray-500 mt-1">Updating...</p>
                 )}
+                </>
+              ) : (
+                <>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
+                  <div className="w-full sm:w-64 rounded-lg border-gray-300 bg-gray-50 text-base px-4 py-3 font-medium text-gray-500 mb-2">
+                    Not in Pipeline
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      setUpdating(true);
+                      try {
+                        await moveToPipeline(target._id || target.id);
+                        await loadTargets();
+                      } catch (err) {
+                        console.error('Failed to move to pipeline:', err);
+                        alert('Failed to move target to pipeline. Please try again.');
+                      } finally {
+                        setUpdating(false);
+                      }
+                    }}
+                    disabled={updating}
+                    className="w-full sm:w-64"
+                  >
+                    {updating ? 'Moving...' : 'Move to Pipeline'}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Company Details Section */}
+        <div className="bg-white rounded-xl shadow p-6 mb-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Company Details</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {company.website && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Website</label>
+                <p className="mt-1">
+                  <a 
+                    href={company.website.startsWith('http') ? company.website : `https://${company.website}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline"
+                  >
+                    {company.website}
+                  </a>
+                </p>
               </div>
-            ) : (
-              <div className="w-full sm:w-auto">
-                <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
-                <div className="w-full sm:w-64 rounded-lg border-gray-300 bg-gray-50 text-base px-4 py-3 font-medium text-gray-500 mb-2">
-                  Not in Pipeline
-                </div>
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    setUpdating(true);
-                    try {
-                      await moveToPipeline(target._id || target.id);
-                      await loadTargets();
-                    } catch (err) {
-                      console.error('Failed to move to pipeline:', err);
-                      alert('Failed to move target to pipeline. Please try again.');
-                    } finally {
-                      setUpdating(false);
-                    }
-                  }}
-                  disabled={updating}
-                  className="w-full sm:w-64"
-                >
-                  {updating ? 'Moving...' : 'Move to Pipeline'}
-                </Button>
+            )}
+            {company.revenue && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Revenue</label>
+                <p className="mt-1 text-gray-900">{company.revenue}</p>
               </div>
+            )}
+            {company.scrapedData && (
+              <>
+                {company.scrapedData.products && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Products & Services</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.products}</p>
+                  </div>
+                )}
+                {company.scrapedData.parent_company && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-600">Parent Company</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.parent_company}</p>
+                  </div>
+                )}
+                {company.scrapedData.management && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Management</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.management}</p>
+                  </div>
+                )}
+                {company.scrapedData.founded && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-600">Founded</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.founded}</p>
+                  </div>
+                )}
+                {company.scrapedData.funding && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-600">Funding</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.funding}</p>
+                  </div>
+                )}
+                {company.scrapedData.technologies && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Technologies</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.technologies}</p>
+                  </div>
+                )}
+                {company.scrapedData.key_people && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Key People</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.key_people}</p>
+                  </div>
+                )}
+                {company.scrapedData.pages_crawled && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Pages Crawled</label>
+                    <p className="mt-1 text-sm text-gray-700">
+                      {company.scrapedData.pages_crawled.split(',').slice(0, 5).join(', ')}
+                      {company.scrapedData.pages_crawled.split(',').length > 5 && '...'}
+                    </p>
+                  </div>
+                )}
+                {company.scrapedData.sources && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Sources</label>
+                    <p className="mt-1 text-sm text-gray-700">{company.scrapedData.sources}</p>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
