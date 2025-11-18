@@ -3,16 +3,31 @@ import Header from '../components/Header';
 import Button from '../components/Button';
 import './InvestorProfile.css';
 import { useUserStore } from '../stores/userStore';
+import { useAuthStore } from '../stores/authStore';
 
 function InvestorProfile() {
   const { user, loading, error, isEditing, setEditing, loadUser, updateLocal, addToArray, removeFromArray, saveUser } = useUserStore();
+  const { user: authUser } = useAuthStore();
   const [newIndustry, setNewIndustry] = useState('');
-  const [newAsset, setNewAsset] = useState('');
-  const [newExit, setNewExit] = useState('');
 
   useEffect(() => {
-    loadUser();
-  }, [loadUser]);
+    // Always load user from API to get latest data
+    // Sync from auth store first as a fallback if API fails
+    if (authUser && !user) {
+      useUserStore.setState({ user: authUser });
+    }
+    // Always try to load from API to get latest data
+    if (!user || (authUser && user._id !== authUser._id)) {
+      loadUser().catch(err => {
+        console.error('Failed to load user:', err);
+        // If API fails, use authUser as fallback
+        if (authUser && !user) {
+          useUserStore.setState({ user: authUser });
+        }
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // Only run on mount
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -44,28 +59,6 @@ function InvestorProfile() {
 
   const removeIndustry = (industry) => {
     removeFromArray('industries', industry);
-  };
-
-  const addAsset = () => {
-    if (newAsset.trim()) {
-      addToArray('currentAssets', newAsset.trim());
-      setNewAsset('');
-    }
-  };
-
-  const removeAsset = (asset) => {
-    removeFromArray('currentAssets', asset);
-  };
-
-  const addExit = () => {
-    if (newExit.trim()) {
-      addToArray('recentExits', newExit.trim());
-      setNewExit('');
-    }
-  };
-
-  const removeExit = (exit) => {
-    removeFromArray('recentExits', exit);
   };
 
   const handleSave = async () => {
@@ -353,88 +346,6 @@ function InvestorProfile() {
                   className="form-input"
                   placeholder="e.g., 3-5 years, 5-7 years"
                 />
-              </div>
-            </div>
-
-            <div className="profile-section">
-              <h2 className="section-title">Current Portfolio</h2>
-
-              <div className="form-group">
-                <label className="form-label">Current Assets</label>
-                {isEditing && (
-                  <div className="dynamic-input-group">
-                    <input
-                      type="text"
-                      value={newAsset}
-                      onChange={(e) => setNewAsset(e.target.value)}
-                      className="form-input"
-                      placeholder="Add an asset"
-                      onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addAsset())}
-                    />
-                    <Button type="button" onClick={addAsset} variant="secondary">
-                      Add
-                    </Button>
-                  </div>
-                )}
-                <div className="dynamic-list">
-                  {(!user?.currentAssets || user.currentAssets.length === 0) ? (
-                    <p className="empty-list">No assets added yet</p>
-                  ) : (
-                    user.currentAssets.map((asset, index) => (
-                      <div key={index} className="dynamic-item">
-                        <span className="dynamic-item-text">{asset}</span>
-                        {isEditing && (
-                          <button
-                            type="button"
-                            onClick={() => removeAsset(asset)}
-                            className="dynamic-item-remove"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-
-              <div className="form-group">
-                <label className="form-label">Recent Exits</label>
-                {isEditing && (
-                  <div className="dynamic-input-group">
-                    <input
-                      type="text"
-                      value={newExit}
-                      onChange={(e) => setNewExit(e.target.value)}
-                      className="form-input"
-                      placeholder="Add a recent exit"
-                      onKeyPress={(e) => e.key === 'Enter' && (e.preventDefault(), addExit())}
-                    />
-                    <Button type="button" onClick={addExit} variant="secondary">
-                      Add
-                    </Button>
-                  </div>
-                )}
-                <div className="dynamic-list">
-                  {(!user?.recentExits || user.recentExits.length === 0) ? (
-                    <p className="empty-list">No exits added yet</p>
-                  ) : (
-                    user.recentExits.map((exit, index) => (
-                      <div key={index} className="dynamic-item">
-                        <span className="dynamic-item-text">{exit}</span>
-                        {isEditing && (
-                          <button
-                            type="button"
-                            onClick={() => removeExit(exit)}
-                            className="dynamic-item-remove"
-                          >
-                            ×
-                          </button>
-                        )}
-                      </div>
-                    ))
-                  )}
-                </div>
               </div>
             </div>
 

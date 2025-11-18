@@ -1,7 +1,8 @@
-import { useState } from 'react';
 import StatusBadge from './StatusBadge';
 import Button from './Button';
 import './UploadTable.css';
+import { getUploadFileContent } from '../lib/storage';
+import { useUserStore } from '../stores/userStore';
 
 /**
  * @param {Object} props
@@ -39,7 +40,7 @@ function UploadTable({ uploads, onMarkDone }) {
           </thead>
           <tbody>
             {uploads.map((upload) => (
-              <tr key={upload.id}>
+              <tr key={upload._id || upload.id}>
                 <td className="font-medium">{upload.name}</td>
                 <td>{upload.rowCount}</td>
                 <td className="text-gray-600">{formatDate(upload.createdAt)}</td>
@@ -47,14 +48,16 @@ function UploadTable({ uploads, onMarkDone }) {
                   <StatusBadge status={upload.status} />
                 </td>
                 <td>
-                  {upload.status !== 'done' && (
+                  {upload.status !== 'done' ? (
                     <Button
                       variant="secondary"
                       className="btn-sm"
-                      onClick={() => onMarkDone(upload.id)}
+                      onClick={() => onMarkDone(upload._id || upload.id)}
                     >
                       Mark Done
                     </Button>
+                  ) : (
+                    <DownloadButton upload={upload} />
                   )}
                 </td>
               </tr>
@@ -67,4 +70,43 @@ function UploadTable({ uploads, onMarkDone }) {
 }
 
 export default UploadTable;
+
+function DownloadButton({ upload }) {
+  const { ensureUser } = useUserStore();
+  async function onDownload() {
+    const id = upload._id || upload.id;
+    let csvText = '';
+    try {
+      const ensured = await ensureUser();
+      const url = `/api/users/${ensured._id}/uploads/${id}/download`;
+      const baseURL = import.meta?.env?.VITE_API_URL || 'http://localhost:4000';
+      const res = await fetch(`${baseURL}${url}`, { credentials: 'include' });
+      if (res.ok) {
+        csvText = await res.text();
+      }
+    } catch {}
+    if (!csvText) {
+      csvText = getUploadFileContent(id);
+    }
+    if (!csvText) {
+      csvText = 'name\n' + (upload.name || 'upload') + '\n';
+    }
+    const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
+    const urlObj = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = urlObj;
+    const base = upload.originalFileName || (upload.name || 'upload') + '.csv';
+    a.download = base;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(urlObj);
+  }
+
+  return (
+    <Button variant="secondary" className="btn-sm" onClick={onDownload}>
+      Download
+    </Button>
+  );
+}
 

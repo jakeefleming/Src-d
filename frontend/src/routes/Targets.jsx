@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
-import { fetchTargets } from '../lib/api';
+import { useTargetStore } from '../stores/targetStore';
+import { Link } from 'react-router-dom';
 
 function Carousel({ items }) {
   const [index, setIndex] = useState(0);
@@ -63,38 +64,43 @@ function ScoreBadge({ score }) {
 }
 
 function Targets() {
-  const [allCompanies, setAllCompanies] = useState([]);
-  const [loading, setLoading] = useState(true);
-
+  const { topTargets, loading, loadTopTargets, moveToPipeline } = useTargetStore();
   const [industry, setIndustry] = useState('All');
   const [geo, setGeo] = useState('All');
   const [sortBy, setSortBy] = useState('Fit Score');
+  const [movingId, setMovingId] = useState(null);
 
   useEffect(() => {
-    const load = async () => {
-      try {
-        const data = await fetchTargets();
-        setAllCompanies(data);
-      } finally {
-        setLoading(false);
-      }
-    };
-    load();
-  }, []);
+    loadTopTargets().catch((error) => {
+      console.error('Failed to load targets:', error);
+    });
+  }, [loadTopTargets]);
 
-  const featured = useMemo(() => allCompanies.filter(c => c.featured).sort((a,b) => b.score - a.score).slice(0,3), [allCompanies]);
+  const handleMoveToPipeline = async (targetId) => {
+    setMovingId(targetId);
+    try {
+      await moveToPipeline(targetId);
+    } catch (error) {
+      console.error('Failed to move target to pipeline:', error);
+      alert('Failed to move target to pipeline. Please try again.');
+    } finally {
+      setMovingId(null);
+    }
+  };
 
-  const industries = useMemo(() => ['All', ...Array.from(new Set(allCompanies.map(c => c.industry)))], [allCompanies]);
-  const geos = useMemo(() => ['All', ...Array.from(new Set(allCompanies.map(c => c.location)))], [allCompanies]);
+  const featured = useMemo(() => topTargets.filter(c => c.featured).sort((a,b) => b.score - a.score).slice(0,3), [topTargets]);
+
+  const industries = useMemo(() => ['All', ...Array.from(new Set(topTargets.map(c => c.industry).filter(Boolean)))], [topTargets]);
+  const geos = useMemo(() => ['All', ...Array.from(new Set(topTargets.map(c => c.location).filter(Boolean)))], [topTargets]);
 
   const filtered = useMemo(() => {
-    let list = [...allCompanies];
+    let list = [...topTargets];
     if (industry !== 'All') list = list.filter(c => c.industry === industry);
     if (geo !== 'All') list = list.filter(c => c.location === geo);
-    if (sortBy === 'Fit Score') list.sort((a,b) => b.score - a.score);
-    else if (sortBy === 'Headcount') list.sort((a,b) => b.headcount - a.headcount);
+    if (sortBy === 'Fit Score') list.sort((a,b) => (b.score || 0) - (a.score || 0));
+    else if (sortBy === 'Headcount') list.sort((a,b) => (b.headcount || 0) - (a.headcount || 0));
     return list;
-  }, [allCompanies, industry, geo, sortBy]);
+  }, [topTargets, industry, geo, sortBy]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -150,20 +156,38 @@ function Targets() {
               <div key={i} className="bg-white rounded-xl shadow-md p-4 h-40 animate-pulse" />
             ))
           ) : (
-            filtered.map((company) => (
-              <div key={company.id} className="bg-white shadow-md rounded-xl p-4 hover:shadow-lg transition transform hover:-translate-y-0.5 duration-500">
-                <h2 className="text-lg font-semibold">{company.name}</h2>
-                <p className="text-sm text-gray-500">{company.industry}</p>
-                <div className="mt-2 text-sm text-gray-700">
-                  <p>Headcount: {company.headcount}</p>
-                  <p>Location: {company.location}</p>
-                </div>
-                <div className="mt-3 flex items-center justify-between">
-                  <ScoreBadge score={company.score} />
-                  <Button variant="secondary">View Details</Button>
-                </div>
+            filtered.length === 0 ? (
+              <div className="col-span-full text-center py-12 text-gray-500">
+                No targets found. Targets will appear here once they're identified by the AI.
               </div>
-            ))
+            ) : (
+              filtered.map((company) => (
+                <div key={company._id || company.id} className="bg-white shadow-md rounded-xl p-4 hover:shadow-lg transition transform hover:-translate-y-0.5 duration-500">
+                  <h2 className="text-lg font-semibold">
+                    <Link to={`/company/${(company.name || '').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')}`} className="hover:underline">
+                      {company.name}
+                    </Link>
+                  </h2>
+                  <p className="text-sm text-gray-500">{company.industry || 'Unspecified'}</p>
+                  <div className="mt-2 text-sm text-gray-700">
+                    <p>Headcount: {company.headcount || 'N/A'}</p>
+                    <p>Location: {company.location || 'N/A'}</p>
+                  </div>
+                  <div className="mt-3 flex items-center justify-between">
+                    <ScoreBadge score={company.score || 0} />
+                    <div className="flex gap-2">
+                      <Button 
+                        variant="secondary"
+                        onClick={() => handleMoveToPipeline(company._id || company.id)}
+                        disabled={movingId === (company._id || company.id)}
+                      >
+                        {movingId === (company._id || company.id) ? 'Moving...' : 'Move to Pipeline'}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              ))
+            )
           )}
         </div>
 

@@ -1,7 +1,6 @@
 import { create } from 'zustand';
-import { apiCreateUser, apiGetUser, apiUpdateUser } from '../lib/users.js';
-
-const CURRENT_USER_ID_KEY = 'currentUserId';
+import { apiGetCurrentUser, apiUpdateCurrentUser } from '../lib/users.js';
+import { useAuthStore } from './authStore.js';
 
 export const useUserStore = create((set, get) => ({
   user: null,
@@ -13,29 +12,66 @@ export const useUserStore = create((set, get) => ({
     set({ isEditing: editing });
   },
 
-  async ensureUser() {
-    let id = localStorage.getItem(CURRENT_USER_ID_KEY);
-    if (!id) {
-      const created = await apiCreateUser({});
-      id = created._id;
-      localStorage.setItem(CURRENT_USER_ID_KEY, id);
-      set({ user: created });
-      return created;
-    }
-    return { _id: id };
-  },
-
   async loadUser() {
+    const { token } = useAuthStore.getState();
+    if (!token) {
+      // Sync from auth store if available
+      const { user } = useAuthStore.getState();
+      if (user) {
+        // Ensure arrays are initialized
+        const initializedUser = {
+          ...user,
+          industries: Array.isArray(user.industries) ? user.industries : [],
+          currentAssets: Array.isArray(user.currentAssets) ? user.currentAssets : [],
+          recentExits: Array.isArray(user.recentExits) ? user.recentExits : [],
+        };
+        set({ user: initializedUser });
+        return;
+      }
+      throw new Error('Not authenticated');
+    }
+
     set({ loading: true, error: null });
     try {
-      const ensured = await get().ensureUser();
-      const data = await apiGetUser(ensured._id);
-      set({ user: data });
+      const data = await apiGetCurrentUser();
+      // Ensure arrays are initialized
+      const initializedUser = {
+        ...data,
+        industries: Array.isArray(data.industries) ? data.industries : [],
+        currentAssets: Array.isArray(data.currentAssets) ? data.currentAssets : [],
+        recentExits: Array.isArray(data.recentExits) ? data.recentExits : [],
+      };
+      set({ user: initializedUser });
+      // Sync to auth store
+      useAuthStore.getState().setUser(initializedUser);
     } catch (err) {
       set({ error: err.message || 'Failed to load user' });
+      throw err;
     } finally {
       set({ loading: false });
     }
+  },
+
+  async ensureUser() {
+    const current = get().user;
+    if (current) {
+      return current;
+    }
+    // Try to get from auth store first
+    const { user: authUser } = useAuthStore.getState();
+    if (authUser) {
+      const initializedUser = {
+        ...authUser,
+        industries: Array.isArray(authUser.industries) ? authUser.industries : [],
+        currentAssets: Array.isArray(authUser.currentAssets) ? authUser.currentAssets : [],
+        recentExits: Array.isArray(authUser.recentExits) ? authUser.recentExits : [],
+      };
+      set({ user: initializedUser });
+      return initializedUser;
+    }
+    // Load from API if not in either store
+    await get().loadUser();
+    return get().user;
   },
 
   updateLocal(field, value) {
@@ -44,7 +80,11 @@ export const useUserStore = create((set, get) => ({
   },
 
   addToArray(field, value) {
-    const curr = get().user || {};
+    const curr = get().user;
+    if (!curr) {
+      console.warn('Cannot add to array: user not loaded');
+      return;
+    }
     const arr = Array.isArray(curr[field]) ? curr[field] : [];
     if (!value || arr.includes(value)) return;
     set({ user: { ...curr, [field]: [...arr, value] } });
@@ -58,11 +98,13 @@ export const useUserStore = create((set, get) => ({
 
   async saveUser() {
     const curr = get().user;
-    if (!curr?._id) throw new Error('No user to save');
+    if (!curr) throw new Error('No user to save');
     set({ loading: true, error: null });
     try {
-      const updated = await apiUpdateUser(curr._id, curr);
+      const updated = await apiUpdateCurrentUser(curr);
       set({ user: updated, isEditing: false });
+      // Sync to auth store
+      useAuthStore.getState().setUser(updated);
       return updated;
     } catch (err) {
       set({ error: err.message || 'Failed to save user' });

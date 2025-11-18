@@ -3,18 +3,28 @@ import cors from 'cors';
 import morgan from 'morgan';
 import dotenv from 'dotenv';
 import { connectDB } from './config/db.js';
+import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
+import assetRoutes from './routes/assetRoutes.js';
+import uploadRoutes from './routes/uploadRoutes.js';
+import targetRoutes from './routes/targetRoutes.js';
+import dashboardRoutes from './routes/dashboardRoutes.js';
 
 dotenv.config();
 
 const app = express();
 
 // Middleware
+app.disable('etag');
 app.use(cors({
   origin: process.env.CORS_ORIGIN || 'http://localhost:5173',
   credentials: true,
 }));
-app.use(express.json());
+app.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+app.use(express.json({ limit: '10mb' }));
 app.use(morgan('dev'));
 
 // Healthcheck
@@ -23,7 +33,12 @@ app.get('/api/health', (req, res) => {
 });
 
 // Routes
+app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
+app.use('/api/portfolio', assetRoutes);
+app.use('/api/users/:userId/uploads', uploadRoutes);
+app.use('/api/targets', targetRoutes);
+app.use('/api/dashboard', dashboardRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;

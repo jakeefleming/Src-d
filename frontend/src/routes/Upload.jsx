@@ -2,12 +2,14 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
-import { createUpload } from '../lib/api';
-import { generateUUID } from '../lib/storage';
+import { useUserStore } from '../stores/userStore';
+import { apiCreateUpload } from '../lib/uploads.js';
+import { setUploadFileContent } from '../lib/storage';
 import './Upload.css';
 
 function Upload() {
   const navigate = useNavigate();
+  const { ensureUser } = useUserStore();
   const [file, setFile] = useState(null);
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
@@ -61,12 +63,23 @@ function Upload() {
       // Generate fake row count (80-250)
       const fakeRowCount = Math.floor(Math.random() * (250 - 80 + 1)) + 80;
 
-      await createUpload({
-        id: generateUUID(),
+      const ensured = await ensureUser();
+      const text = await file.text();
+      const created = await apiCreateUpload(ensured._id, {
         name: friendlyName,
+        originalFileName: file.name,
         rowCount: fakeRowCount,
         status: 'uploaded',
+        fileContent: text,
+        contentType: file.type || 'text/csv',
+        size: file.size || text.length,
       });
+      try {
+        const id = created?._id || created?.id;
+        if (id) setUploadFileContent(id, text);
+      } catch {
+        // Ignore error
+      }
 
       // Success - navigate back to uploads page
       navigate('/uploads');
