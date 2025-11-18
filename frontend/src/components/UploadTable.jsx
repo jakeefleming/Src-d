@@ -1,3 +1,4 @@
+import { useNavigate } from 'react-router-dom';
 import StatusBadge from './StatusBadge';
 import Button from './Button';
 import './UploadTable.css';
@@ -48,17 +49,24 @@ function UploadTable({ uploads, onMarkDone }) {
                   <StatusBadge status={upload.status} />
                 </td>
                 <td>
-                  {upload.status !== 'done' ? (
-                    <Button
-                      variant="secondary"
-                      className="btn-sm"
-                      onClick={() => onMarkDone(upload._id || upload.id)}
-                    >
-                      Mark Done
-                    </Button>
-                  ) : (
-                    <DownloadButton upload={upload} />
-                  )}
+                  <div className="upload-actions-cell">
+                    {upload.status !== 'done' ? (
+                      <Button
+                        variant="secondary"
+                        className="btn-sm"
+                        onClick={() => onMarkDone(upload._id || upload.id)}
+                      >
+                        Mark Done
+                      </Button>
+                    ) : (
+                      <>
+                        {upload.processingResults && upload.processingResults.length > 0 && (
+                          <ResultsButton upload={upload} />
+                        )}
+                        <DownloadButton upload={upload} />
+                      </>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}
@@ -70,6 +78,21 @@ function UploadTable({ uploads, onMarkDone }) {
 }
 
 export default UploadTable;
+
+function ResultsButton({ upload }) {
+  const navigate = useNavigate();
+  const id = upload._id || upload.id;
+  
+  return (
+    <Button
+      variant="primary"
+      className="btn-sm mr-2"
+      onClick={() => navigate(`/uploads/${id}/results`)}
+    >
+      Results
+    </Button>
+  );
+}
 
 function DownloadButton({ upload }) {
   const { ensureUser } = useUserStore();

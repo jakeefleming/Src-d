@@ -22,3 +22,7 @@
   @apply hover:bg-gradient-to-r hover:from-blue-50/50 hover:to-purple-50/50 transition-all;
 }
 
+.upload-actions-cell {
+  @apply flex items-center gap-2;
+}
+
