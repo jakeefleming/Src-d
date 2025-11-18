@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import { useUserStore } from '../stores/userStore';
-import { apiCreateUpload } from '../lib/uploads.js';
+import { apiCreateUpload, apiProcessCSV, apiUpdateUpload } from '../lib/uploads.js';
 import { setUploadFileContent } from '../lib/storage';
 import './Upload.css';
 
@@ -14,6 +14,8 @@ function Upload() {
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [processing, setProcessing] = useState(false);
+  const [processingResults, setProcessingResults] = useState(null);
 
   const handleFileChange = (e) => {
     const selectedFile = e.target.files?.[0];
@@ -81,8 +83,47 @@ function Upload() {
         // Ignore error
       }
 
-      // Success - navigate back to uploads page
-      navigate('/uploads');
+      // Process CSV with Python script
+      setProcessing(true);
+      try {
+        const processResult = await apiProcessCSV(text, {
+          limit: 3,
+          renderJs: true,
+          maxPages: 50,
+          maxDepth: 4,
+          delay: 0.01,
+        });
+        
+        setProcessingResults(processResult);
+        console.log('Processing complete:', processResult);
+        
+        // Save processing results to the upload
+        const uploadId = created?._id || created?.id;
+        if (uploadId) {
+          try {
+            await apiUpdateUpload(ensured._id, uploadId, {
+              processingResults: processResult.results,
+              status: 'done',
+            });
+          } catch (updateError) {
+            console.error('Failed to save processing results:', updateError);
+          }
+        }
+        
+        // Success - navigate back to uploads page after a short delay
+        setTimeout(() => {
+          navigate('/uploads');
+        }, 2000);
+      } catch (processError) {
+        console.error('CSV processing error:', processError);
+        setError(`Upload created but processing failed: ${processError.message}`);
+        // Still navigate to uploads page even if processing fails
+        setTimeout(() => {
+          navigate('/uploads');
+        }, 2000);
+      } finally {
+        setProcessing(false);
+      }
     } catch (error) {
       setError('Failed to create upload. Please try again.');
       console.error('Upload error:', error);
@@ -133,6 +174,17 @@ function Upload() {
               )}
               {error && (
                 <div className="upload-error">{error}</div>
+              )}
+              {processing && (
+                <div className="upload-processing">
+                  <p>Processing CSV with web crawling and AI analysis...</p>
+                  <p className="upload-processing-note">This may take a few minutes.</p>
+                </div>
+              )}
+              {processingResults && (
+                <div className="upload-success">
+                  <p>✅ Processing complete! Found {processingResults.count} companies.</p>
+                </div>
               )}
             </div>
 
