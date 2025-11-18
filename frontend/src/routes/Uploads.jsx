@@ -5,7 +5,8 @@ import Button from '../components/Button';
 import UploadTable from '../components/UploadTable';
 import EmptyState from '../components/EmptyState';
 import { useUserStore } from '../stores/userStore';
-import { apiListUploads, apiUpdateUpload } from '../lib/uploads.js';
+import { useTargetStore } from '../stores/targetStore';
+import { apiListUploads, apiDeleteUpload } from '../lib/uploads.js';
 import './Uploads.css';
 
 function Uploads() {
@@ -13,6 +14,7 @@ function Uploads() {
   const [uploads, setUploads] = useState([]);
   const { ensureUser } = useUserStore();
   const [loading, setLoading] = useState(true);
+  const { loadTargets, loadTopTargets, loadPipelineTargets } = useTargetStore();
 
   useEffect(() => {
     loadUploads();
@@ -32,16 +34,34 @@ function Uploads() {
     }
   };
 
-  const handleMarkDone = async (id) => {
-    if (confirm('Mark this upload as done?')) {
-      try {
-        const ensured = await ensureUser();
-        await apiUpdateUpload(ensured._id, id, { status: 'done' });
-        await loadUploads();
-      } catch (error) {
-        console.error('Failed to update upload:', error);
-        alert('Failed to update upload. Please try again.');
-      }
+  const refreshTargets = async () => {
+    try {
+      await Promise.all([
+        loadTargets().catch(() => {}),
+        loadTopTargets().catch(() => {}),
+        loadPipelineTargets().catch(() => {}),
+      ]);
+    } catch {
+      // Ignore refresh errors
+    }
+  };
+
+  const handleDelete = async (id) => {
+    const confirmed = confirm(
+      'Are you sure you want to delete this upload? This will also delete all targets that were created from this upload. This action cannot be undone.'
+    );
+    
+    if (!confirmed) return;
+    
+    try {
+      const ensured = await ensureUser();
+      const result = await apiDeleteUpload(ensured._id, id);
+      await loadUploads();
+      await refreshTargets();
+      alert(`Upload deleted successfully. ${result.targetsDeleted || 0} associated targets were also deleted.`);
+    } catch (error) {
+      console.error('Failed to delete upload:', error);
+      alert('Failed to delete upload. Please try again.');
     }
   };
 
@@ -73,7 +93,7 @@ function Uploads() {
           ) : uploads.length === 0 ? (
             <EmptyState />
           ) : (
-            <UploadTable uploads={uploads} onMarkDone={handleMarkDone} />
+            <UploadTable uploads={uploads} onDelete={handleDelete} />
           )}
         </div>
       </main>

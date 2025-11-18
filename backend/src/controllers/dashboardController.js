@@ -32,14 +32,14 @@ function deriveStats({ baseline, pipelineStages, override }) {
     .filter((stage) => ['ioi', 'loi'].includes(stage.stage))
     .reduce((sum, stage) => sum + (stage.count || 0), 0);
 
+  // Always use override values if provided (they come from current DB state)
+  // Don't fall back to baseline or computed values - override is the source of truth
   response.activeDeals =
-    typeof override?.activeDeals === 'number' ? override.activeDeals : totalPipeline;
+    typeof override?.activeDeals === 'number' ? override.activeDeals : 0;
   response.companiesReviewed =
-    typeof override?.companiesReviewed === 'number'
-      ? override.companiesReviewed
-      : Math.max(totalPipeline, baseline.companiesReviewed || 0);
+    typeof override?.companiesReviewed === 'number' ? override.companiesReviewed : 0;
   response.matchesFound =
-    typeof override?.matchesFound === 'number' ? override.matchesFound : qualifiedMatches;
+    typeof override?.matchesFound === 'number' ? override.matchesFound : 0;
 
   response.pipelineStages = pipelineStages;
   return response;
@@ -55,6 +55,19 @@ export async function getDashboard(req, res, next) {
     if (!dashboard) {
       dashboard = await Dashboard.create({ user: userId, name });
     }
+
+    // Always compute stats from current targets to ensure accuracy
+    const allTargets = await Target.find({ userId }).catch(() => []);
+    const computed = computeFromTargets(allTargets);
+
+    // Update dashboard with current stats
+    dashboard.activeDeals = computed.activeDeals;
+    dashboard.companiesReviewed = computed.companiesReviewed;
+    dashboard.matchesFound = computed.matchesFound;
+    dashboard.pipelineStages = computed.pipelineStages;
+    
+    // Save updated stats
+    await dashboard.save();
 
     const summary = dashboard.toSummary();
     res.json(summary);
@@ -265,22 +278,13 @@ export async function getDashboardSnapshot(req, res, next) {
 
     const matchesFromTargets = targetStageCounts.ioi + targetStageCounts.loi; // IOI and LOI are matches
 
-    // Use DB counts when stored values are 0 or missing (snapshot should reflect current state)
-    // Prefer target counts since targets are the primary data
-    const computedActiveDeals = (typeof summary.activeDeals === 'number' && summary.activeDeals > 0) 
-      ? summary.activeDeals 
-      : totalPipelineTargets;
-    
-    const computedCompaniesReviewed = (typeof summary.companiesReviewed === 'number' && summary.companiesReviewed > 0)
-      ? Math.max(summary.companiesReviewed, totalTargets)
-      : totalTargets;
-    
-    const computedMatchesFound = (typeof summary.matchesFound === 'number' && summary.matchesFound > 0)
-      ? Math.max(summary.matchesFound, matchesFromTargets || Math.floor(assetCount / 2))
-      : matchesFromTargets || Math.floor(assetCount / 2);
+    // Always use current target counts - snapshot should reflect current state, not preserve old values
+    const computedActiveDeals = totalPipelineTargets;
+    const computedCompaniesReviewed = totalTargets;
+    const computedMatchesFound = matchesFromTargets;
 
-    // Use target pipeline stages if we have pipeline targets, otherwise use stored stages
-    const pipelineStagesToUse = totalPipelineTargets > 0 ? targetPipelineStages : summary.pipelineStages;
+    // Always use current target pipeline stages
+    const pipelineStagesToUse = targetPipelineStages;
 
     const enriched = deriveStats({
       baseline: summary,
