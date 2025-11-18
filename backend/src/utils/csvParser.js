@@ -121,9 +121,10 @@ function parseCSVLine(line) {
  * Convert parsed company data to Target format
  * @param {Object} companyData - Parsed company data
  * @param {string} userId - User ID to associate with
+ * @param {string} uploadId - Optional upload ID to associate with
  * @returns {Object} Target document data
  */
-export function companyToTarget(companyData, userId) {
+export function companyToTarget(companyData, userId, uploadId = null) {
   // Extract description from products or other fields
   const descriptionParts = [];
   if (companyData.products) {
@@ -167,12 +168,14 @@ export function companyToTarget(companyData, userId) {
 
   return {
     userId: userId,
+    uploadId: uploadId,
     name: companyData.name,
     industry: industry || 'Uncategorized',
     location: companyData.location || '',
     headcount: companyData.headcount || 0,
     score: score,
     description: descriptionParts.join(' | ') || '',
+    website: companyData.url || companyData.website || '',
     featured: false, // Will be set to true for top 3 by score
     stage: null, // Not in pipeline initially
   };

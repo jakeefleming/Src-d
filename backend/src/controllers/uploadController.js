@@ -34,40 +34,154 @@ export async function createUpload(req, res, next) {
   }
 }
 
+/**
+ * Convert processing results (from Python script) to Target format
+ * This includes scraped/enriched data
+ */
+function processingResultToTarget(result, userId, uploadId) {
+  return {
+    userId: userId,
+    uploadId: uploadId,
+    name: result.name || result.company_name || 'Unknown Company',
+    industry: result.industry || result.sector || 'Uncategorized',
+    location: result.location || result.city || '',
+    headcount: result.headcount || result.employees || 0,
+    score: result.score || result.fit_score || 50,
+    description: result.description || result.summary || '',
+    website: result.website || result.url || '',
+    revenue: result.revenue || result.revenue_range || '',
+    scrapedData: result, // Store full scraped data
+    featured: false,
+    stage: null,
+  };
+}
+
+/**
+ * Normalize company name for matching (lowercase, trim, remove special chars, collapse whitespace)
+ */
+function normalizeName(name) {
+  return (name || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s]/g, '') // Remove special chars
+    .replace(/\s+/g, ' '); // Collapse multiple spaces to single space
+}
+
 export async function updateUpload(req, res, next) {
   try {
     assertDBConnected();
     const { userId, id } = req.params;
     const updates = req.body || {};
     
-    // Check if status is being changed to "done"
-    const wasStatusChangedToDone = updates.status === 'done';
     const upload = await Upload.findOne({ _id: id, user: userId });
-    
     if (!upload) return res.status(404).json({ message: 'Upload not found' });
     
-    // If status is being changed to "done" and upload has fileContent, process CSV
-    if (wasStatusChangedToDone && upload.status !== 'done' && upload.fileContent) {
+    // Check if status is being changed to "done" and we have processing results
+    const wasStatusChangedToDone = updates.status === 'done' && upload.status !== 'done';
+    const hasProcessingResults = updates.processingResults || upload.processingResults;
+    
+    // If status is being set to "done", create targets from CSV and merge scraped data
+    if (wasStatusChangedToDone) {
       try {
-        // Parse CSV content
-        const companies = parseCSV(upload.fileContent);
-        
-        if (companies.length > 0) {
-          // Convert companies to Target format
-          const targetsData = companies.map(company => companyToTarget(company, userId));
+        // Check if targets already exist for this upload to prevent duplicates
+        const existingTargets = await Target.find({ userId, uploadId: id });
+        if (existingTargets.length > 0) {
+          console.log(`Targets already exist for upload ${id} (${existingTargets.length} targets). Skipping creation to prevent duplicates.`);
+        } else {
+          // Step 1: Parse CSV to get ALL companies
+          const csvContent = upload.fileContent || '';
+          const allCompanies = parseCSV(csvContent);
           
-          // Sort by score and mark top 3 as featured
-          targetsData.sort((a, b) => (b.score || 0) - (a.score || 0));
-          targetsData.slice(0, 3).forEach(target => {
-            target.featured = true;
-          });
-          
-          // Create Target entries (not in pipeline, so stage is null)
-          await Target.insertMany(targetsData);
+          if (allCompanies.length === 0) {
+            console.log(`No companies found in CSV for upload ${id}`);
+          } else {
+            // Step 2: Create targets for ALL companies from CSV (filter out invalid names)
+            const csvTargets = allCompanies
+              .filter(company => {
+                const name = (company.name || '').trim();
+                return name && name.toLowerCase() !== 'unknown company' && name.length > 0;
+              })
+              .map(company => {
+                return companyToTarget(company, userId, id);
+              });
+            
+            // Step 3: If we have processing results, merge scraped data into matching targets
+            const processingResults = updates.processingResults || upload.processingResults;
+            if (Array.isArray(processingResults) && processingResults.length > 0) {
+              // Create a map of scraped data by normalized company name (filter out "Unknown Company")
+              const scrapedMap = new Map();
+              processingResults.forEach(result => {
+                // Python script may return 'company', 'name', or 'company_name'
+                const name = result.company || result.name || result.company_name;
+                if (name && name.trim().toLowerCase() !== 'unknown company') {
+                  scrapedMap.set(normalizeName(name), result);
+                }
+              });
+              
+              // Merge scraped data into CSV targets
+              let matchedCount = 0;
+              csvTargets.forEach(target => {
+                const normalizedName = normalizeName(target.name);
+                const scraped = scrapedMap.get(normalizedName);
+                
+                if (scraped) {
+                  matchedCount++;
+                  // Merge scraped data - prefer scraped values but keep CSV values as fallback
+                  target.industry = scraped.industry || scraped.sector || target.industry;
+                  target.location = scraped.location || scraped.city || target.location;
+                  target.headcount = scraped.headcount || scraped.employees || target.headcount;
+                  target.score = scraped.score || scraped.fit_score || target.score;
+                  target.description = scraped.description || scraped.summary || target.description;
+                  target.website = scraped.website || scraped.url || target.website || '';
+                  target.revenue = scraped.revenue || scraped.revenue_range || target.revenue || '';
+                  target.scrapedData = scraped; // Store full scraped data object
+                }
+              });
+              console.log(`Matched ${matchedCount} of ${processingResults.length} scraped results to CSV targets`);
+            }
+            
+            // Step 4: Sort by score and mark top 3 as featured
+            csvTargets.sort((a, b) => (b.score || 0) - (a.score || 0));
+            csvTargets.slice(0, 3).forEach(target => {
+              target.featured = true;
+            });
+            
+            // Step 5: Filter out any targets with invalid names and check for duplicates
+            const validTargets = csvTargets.filter(target => {
+              const name = (target.name || '').trim();
+              return name && name.toLowerCase() !== 'unknown company' && name.length > 0;
+            });
+            
+            // Step 6: Check for duplicates by name + userId (across all uploads for this user)
+            // This prevents the same company from being added multiple times from different uploads
+            const existingTargetNames = new Set();
+            const existingTargetsByUser = await Target.find({ userId });
+            existingTargetsByUser.forEach(t => {
+              existingTargetNames.add(normalizeName(t.name));
+            });
+            
+            const newTargets = validTargets.filter(target => {
+              const normalizedName = normalizeName(target.name);
+              return !existingTargetNames.has(normalizedName);
+            });
+            
+            if (newTargets.length < validTargets.length) {
+              const skippedCount = validTargets.length - newTargets.length;
+              console.log(`Skipped ${skippedCount} duplicate target(s) that already exist for this user`);
+            }
+            
+            // Step 7: Create Target entries (not in pipeline, so stage is null)
+            if (newTargets.length > 0) {
+              await Target.insertMany(newTargets);
+              console.log(`Created ${newTargets.length} targets from upload ${id} (${processingResults?.length || 0} with scraped data)`);
+            } else {
+              console.log(`No new targets to create from upload ${id} (all were duplicates or filtered out)`);
+            }
+          }
         }
-      } catch (parseError) {
-        console.error('Error processing CSV for upload:', parseError);
-        // Continue with status update even if CSV parsing fails
+      } catch (targetError) {
+        console.error('Error creating targets from CSV and processing results:', targetError);
+        // Continue with status update even if target creation fails
       }
     }
     
@@ -78,6 +192,50 @@ export async function updateUpload(req, res, next) {
     );
     
     res.json(updated);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function deleteUpload(req, res, next) {
+  try {
+    assertDBConnected();
+    const { userId, id } = req.params;
+    
+    const upload = await Upload.findOne({ _id: id, user: userId });
+    if (!upload) return res.status(404).json({ message: 'Upload not found' });
+    
+    // Delete all targets associated with this upload
+    const conditions = [{ uploadId: id }];
+
+    if (Array.isArray(upload.processingResults) && upload.processingResults.length > 0) {
+      const names = upload.processingResults
+        .map((r) => r?.name || r?.company_name)
+        .filter(Boolean);
+      
+      if (names.length > 0) {
+        conditions.push({ name: { $in: names } });
+      }
+    }
+
+    // Fallback to upload name if we have nothing else
+    if (conditions.length === 0 && upload.name) {
+      conditions.push({ name: upload.name });
+    }
+
+    const deleteTargetsResult = await Target.deleteMany({ 
+      userId: userId, 
+      $or: conditions,
+    });
+    console.log(`Deleted ${deleteTargetsResult.deletedCount} targets from upload ${id}`);
+    
+    // Delete the upload
+    await Upload.findOneAndDelete({ _id: id, user: userId });
+    
+    res.json({ 
+      message: 'Upload and associated targets deleted successfully',
+      targetsDeleted: deleteTargetsResult.deletedCount 
+    });
   } catch (err) {
     next(err);
   }

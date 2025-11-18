@@ -8,9 +8,9 @@ import { useUserStore } from '../stores/userStore';
 /**
  * @param {Object} props
  * @param {Array<import('../lib/types.js').Upload>} props.uploads
- * @param {(id: string) => void} props.onMarkDone
+ * @param {(id: string) => void} props.onDelete
  */
-function UploadTable({ uploads, onMarkDone }) {
+function UploadTable({ uploads, onDelete }) {
   const formatDate = (dateString) => {
     const date = new Date(dateString);
     const now = new Date();
@@ -49,16 +49,8 @@ function UploadTable({ uploads, onMarkDone }) {
                   <StatusBadge status={upload.status} />
                 </td>
                 <td>
-                  <div className="upload-actions-cell">
-                    {upload.status !== 'done' ? (
-                      <Button
-                        variant="secondary"
-                        className="btn-sm"
-                        onClick={() => onMarkDone(upload._id || upload.id)}
-                      >
-                        Mark Done
-                      </Button>
-                    ) : (
+                  <div className="upload-actions-cell flex items-center gap-2">
+                    {upload.status === 'done' && (
                       <>
                         {upload.processingResults && upload.processingResults.length > 0 && (
                           <ResultsButton upload={upload} />
@@ -66,6 +58,16 @@ function UploadTable({ uploads, onMarkDone }) {
                         <DownloadButton upload={upload} />
                       </>
                     )}
+                    <button
+                      onClick={() => onDelete(upload._id || upload.id)}
+                      className="p-1.5 text-gray-400 hover:text-red-500 transition-colors"
+                      aria-label="Delete upload"
+                      title="Delete upload"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                    </button>
                   </div>
                 </td>
               </tr>

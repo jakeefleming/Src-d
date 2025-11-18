@@ -7,6 +7,20 @@ import { Link } from 'react-router-dom';
 function Carousel({ items }) {
   const [index, setIndex] = useState(0);
 
+  // Reset index if it's out of bounds when items change
+  useEffect(() => {
+    if (!items || items.length === 0) {
+      setIndex(0);
+      return;
+    }
+    setIndex((prevIndex) => {
+      if (prevIndex >= items.length) {
+        return 0;
+      }
+      return prevIndex;
+    });
+  }, [items]);
+
   useEffect(() => {
     if (!items || items.length === 0) return;
     const id = setInterval(() => {
@@ -17,19 +31,32 @@ function Carousel({ items }) {
 
   if (!items || items.length === 0) return null;
 
-  const goTo = (i) => setIndex(i);
+  const goTo = (i) => {
+    if (i >= 0 && i < items.length) {
+      setIndex(i);
+    }
+  };
   const prev = () => setIndex((i) => (i - 1 + items.length) % items.length);
   const next = () => setIndex((i) => (i + 1) % items.length);
 
   const current = items[index];
+  
+  // Safety check - if current is undefined, use first item
+  if (!current) {
+    if (items.length > 0) {
+      setIndex(0);
+      return null; // Will re-render with correct index
+    }
+    return null;
+  }
 
   return (
     <div className="relative">
       <div className="relative bg-blue-50 rounded-xl shadow-md p-8 text-center transition-opacity duration-500">
-        <h2 className="text-2xl font-semibold mb-2">{current.name}</h2>
-        <p className="text-gray-600">{current.industry} • {current.location}</p>
+        <h2 className="text-2xl font-semibold mb-2">{current.name || 'Unknown'}</h2>
+        <p className="text-gray-600">{current.industry || 'N/A'} • {current.location || 'N/A'}</p>
         <span className="inline-block mt-3 bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-medium">
-          Fit Score: {current.score}%
+          Fit Score: {current.score || 0}%
         </span>
         {current.description && (
           <p className="mt-4 text-gray-700">{current.description}</p>
@@ -64,11 +91,12 @@ function ScoreBadge({ score }) {
 }
 
 function Targets() {
-  const { topTargets, loading, loadTopTargets, moveToPipeline } = useTargetStore();
+  const { topTargets, loading, loadTopTargets, moveToPipeline, deleteTarget } = useTargetStore();
   const [industry, setIndustry] = useState('All');
   const [geo, setGeo] = useState('All');
   const [sortBy, setSortBy] = useState('Fit Score');
   const [movingId, setMovingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     loadTopTargets().catch((error) => {
@@ -88,7 +116,27 @@ function Targets() {
     }
   };
 
-  const featured = useMemo(() => topTargets.filter(c => c.featured).sort((a,b) => b.score - a.score).slice(0,3), [topTargets]);
+  const handleDeleteTarget = async (targetId, name) => {
+    const confirmed = confirm(`Delete ${name}? This removes the target from Top Targets and Deal Tracker.`);
+    if (!confirmed) return;
+
+    setDeletingId(targetId);
+    try {
+      await deleteTarget(targetId);
+    } catch (error) {
+      console.error('Failed to delete target:', error);
+      alert('Failed to delete target. Please try again.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const featured = useMemo(() => {
+    return topTargets
+      .filter(c => c && c.featured) // Filter out null/undefined and check featured
+      .sort((a,b) => (b.score || 0) - (a.score || 0))
+      .slice(0, 3);
+  }, [topTargets]);
 
   const industries = useMemo(() => ['All', ...Array.from(new Set(topTargets.map(c => c.industry).filter(Boolean)))], [topTargets]);
   const geos = useMemo(() => ['All', ...Array.from(new Set(topTargets.map(c => c.location).filter(Boolean)))], [topTargets]);
@@ -162,8 +210,25 @@ function Targets() {
               </div>
             ) : (
               filtered.map((company) => (
-                <div key={company._id || company.id} className="bg-white shadow-md rounded-xl p-4 hover:shadow-lg transition transform hover:-translate-y-0.5 duration-500">
-                  <h2 className="text-lg font-semibold">
+                <div key={company._id || company.id} className="bg-white shadow-md rounded-xl p-4 hover:shadow-lg transition transform hover:-translate-y-0.5 duration-500 relative group">
+                  <button
+                    onClick={() => handleDeleteTarget(company._id || company.id, company.name)}
+                    disabled={deletingId === (company._id || company.id)}
+                    className="absolute top-3 right-3 p-1.5 text-gray-400 hover:text-red-500 transition-colors opacity-0 group-hover:opacity-100 disabled:opacity-50 disabled:cursor-not-allowed"
+                    aria-label="Delete target"
+                    title="Delete target"
+                  >
+                    {deletingId === (company._id || company.id) ? (
+                      <svg className="w-4 h-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                      </svg>
+                    ) : (
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                    )}
+                  </button>
+                  <h2 className="text-lg font-semibold pr-8">
                     <Link to={`/company/${(company.name || '').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')}`} className="hover:underline">
                       {company.name}
                     </Link>
@@ -175,15 +240,14 @@ function Targets() {
                   </div>
                   <div className="mt-3 flex items-center justify-between">
                     <ScoreBadge score={company.score || 0} />
-                    <div className="flex gap-2">
-                      <Button 
-                        variant="secondary"
-                        onClick={() => handleMoveToPipeline(company._id || company.id)}
-                        disabled={movingId === (company._id || company.id)}
-                      >
-                        {movingId === (company._id || company.id) ? 'Moving...' : 'Move to Pipeline'}
-                      </Button>
-                    </div>
+                    <Button 
+                      variant="secondary"
+                      className="text-sm"
+                      onClick={() => handleMoveToPipeline(company._id || company.id)}
+                      disabled={movingId === (company._id || company.id)}
+                    >
+                      {movingId === (company._id || company.id) ? 'Moving...' : 'Move to Pipeline'}
+                    </Button>
                   </div>
                 </div>
               ))
