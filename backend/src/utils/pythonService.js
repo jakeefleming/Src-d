@@ -126,7 +126,9 @@ export async function processCSVWithPython(csvContent, options = {}) {
     maxPages = 50, 
     maxDepth = 4, 
     delay = 0.01,
-    renderJs = true 
+    renderJs = true,
+    llmMaxTokens = 800,
+    llmContextChars = 12000,
   } = options;
   
   // Ensure temp directory exists
@@ -161,6 +163,8 @@ export async function processCSVWithPython(csvContent, options = {}) {
         '--max-pages', maxPages.toString(),
         '--max-depth', maxDepth.toString(),
         '--delay', delay.toString(),
+        '--llm-max-tokens', llmMaxTokens.toString(),
+        '--llm-context-chars', llmContextChars.toString(),
         '--input', inputFile,
         '--output-dir', outputDir,
       ];

@@ -406,7 +406,7 @@ def fetch_apollo_people(domain: str) -> Optional[Dict]:
             "x-api-key": api_key,
         }
         
-        resp = requests.post(url, headers=headers, timeout=15)
+        resp = requests.post(url, headers=headers, timeout=5)  # Reduced from 15s to 5s for faster processing
         if resp.status_code == 200:
             return resp.json()
         else:
@@ -529,8 +529,8 @@ def main():
     parser.add_argument("--delay", type=float, default=0.5, help="Delay between requests in seconds")
     parser.add_argument("--render-js", action="store_true", help="Use Playwright to render JavaScript")
     parser.add_argument("--llm-model", type=str, default="gpt-4o-mini", help="OpenAI model for summarization")
-    parser.add_argument("--llm-max-tokens", type=int, default=1200, help="Max tokens for LLM response")
-    parser.add_argument("--llm-context-chars", type=int, default=20000, help="Max characters of context to send to LLM")
+    parser.add_argument("--llm-max-tokens", type=int, default=800, help="Max tokens for LLM response")
+    parser.add_argument("--llm-context-chars", type=int, default=12000, help="Max characters of context to send to LLM")
     parser.add_argument("--input", type=str, help="Input CSV file path")
     parser.add_argument("--output-dir", type=str, help="Output directory for results")
     args = parser.parse_args()
@@ -598,26 +598,32 @@ def main():
         heur = aggregate_extractions(pages_html)
         
         print(f"  Running LLM analysis...")
-        llm = llm_summarize(
-            heur.get("page_text_sample") or "",
-            company,
-            model=args.llm_model,
-            max_tokens=args.llm_max_tokens,
-            context_chars=args.llm_context_chars,
-        )
+        # Run LLM and Apollo in parallel to save time
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            llm_future = executor.submit(
+                llm_summarize,
+                heur.get("page_text_sample") or "",
+                company,
+                model=args.llm_model,
+                max_tokens=args.llm_max_tokens,
+                context_chars=args.llm_context_chars,
+            )
+            domain = extract_domain_from_url(url)
+            apollo_future = executor.submit(fetch_apollo_people, domain)
+            
+            llm = llm_future.result()
+            apollo_data = apollo_future.result()
+        
         if llm:
             print(f"  ✅ LLM analysis complete")
         else:
             print(f"  ⚠️  LLM analysis skipped (no API key or error)")
         
-        print(f"  Fetching Apollo.io people data...")
-        domain = extract_domain_from_url(url)
-        apollo_data = fetch_apollo_people(domain)
         if apollo_data:
             print(f"  ✅ Apollo data retrieved")
         else:
             print(f"  ⚠️  Apollo data skipped (no API key or error)")
-            
         results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data))
         print(f"  ✅ Completed: {company}")
 
