@@ -1,11 +1,19 @@
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useAuthStore } from '../stores/authStore';
 import './Header.css';
 
 function Header() {
   const location = useLocation();
+  const navigate = useNavigate();
+  const { user, logout } = useAuthStore();
   
   const isActive = (path) => {
     return location.pathname === path;
+  };
+
+  const handleLogout = () => {
+    logout();
+    navigate('/landing');
   };
 
   return (
@@ -38,6 +46,26 @@ function Header() {
                 Top Targets
               </Link>
               <Link
+                to="/deal-tracker"
+                className={`header-link text-sm font-semibold transition-colors ${
+                  isActive('/deal-tracker') 
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
+                }`}
+              >
+                Deal Tracker
+              </Link>
+              <Link
+                to="/portfolio"
+                className={`header-link text-sm font-semibold transition-colors ${
+                  isActive('/portfolio') 
+                    ? 'text-blue-600 header-link-active' 
+                    : 'text-gray-700 hover:text-blue-600'
+                }`}
+              >
+                Portfolio Overview
+              </Link>
+              <Link
                 to="/uploads"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/uploads') 
@@ -58,6 +86,19 @@ function Header() {
                 Investor Profile
               </Link>
             </nav>
+          </div>
+          <div className="flex items-center space-x-4">
+            {user && (
+              <span className="text-sm text-gray-700 font-medium">
+                {user.email}
+              </span>
+            )}
+            <button
+              onClick={handleLogout}
+              className="ml-8 px-4 py-2 rounded-full font-bold bg-red-600 text-white hover:bg-red-700 transition-colors"
+            >
+              Logout
+            </button>
           </div>
         </div>
       </div>

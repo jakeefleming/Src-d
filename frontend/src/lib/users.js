@@ -1,15 +1,11 @@
-import { httpGet, httpPost, httpPut } from './http.js';
+import { httpGet, httpPut } from './http.js';
 
-export async function apiCreateUser(payload) {
-  return httpPost('/api/users', payload);
+export async function apiGetCurrentUser() {
+  return httpGet('/api/users/me');
 }
 
-export async function apiGetUser(id) {
-  return httpGet(`/api/users/${id}`);
-}
-
-export async function apiUpdateUser(id, payload) {
-  return httpPut(`/api/users/${id}`, payload);
+export async function apiUpdateCurrentUser(payload) {
+  return httpPut('/api/users/me', payload);
 }
 
 
