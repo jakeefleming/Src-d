@@ -288,7 +288,14 @@ def aggregate_extractions(pages_html: Dict[str, str]) -> Dict[str, Optional[str]
     return combined
 
 
-def llm_summarize(context: str, company_name: str) -> Optional[Dict[str, Optional[str]]]:
+def llm_summarize(
+    context: str,
+    company_name: str,
+    *,
+    model: str = "gpt-4o-mini",
+    max_tokens: int = 1200,
+    context_chars: int = 20000,
+) -> Optional[Dict[str, Optional[str]]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         print(f"No OPENAI_API_KEY found in environment")
@@ -301,40 +308,26 @@ def llm_summarize(context: str, company_name: str) -> Optional[Dict[str, Optiona
         return None
 
     client = openai.OpenAI(api_key=api_key)
-    prompt = f"""
-        You are an information extraction model. Extract structured company information from noisy website HTML.
+    prompt = (
+        f"You are extracting structured company info.\n"
+        f"Company: {company_name}\n"
+        "From the provided website text, summarize in JSON with keys: products, parent_company, management.\n"
+        "- products: concise description of main products/services (1-3 sentences). Don't use marketing language or adjectives. Keep it concise and to the point.\n"
+        "- parent_company: name of parent if subsidiary; otherwise null or 'independent'. Do not confuse membership in a trade association or industry group with a parent company.\n"
+        "- management: key leadership names and titles (comma-separated). If unknown, null.\n"
+        "Respond with ONLY JSON. No prose.\n\n"
+        f"Website text (may be noisy, extract best you can):\n{context[:context_chars]}"
+    )
 
-        Company: {company_name}
-
-        Return **only valid JSON** following this exact schema:
-        {{
-        "company_overview": "string, concise 1–3 sentence description of main business, products, or services.",
-        "product_list": ["list", "of", "concise", "product/service", "names"],
-        "parent_company": "string (name of parent company) or null if independent.",
-        "management": ["Name (Title)", "Name (Title)"] or null
-        }}
-
-        Guidelines:
-        - Ignore menus, navigation links, cookie banners, blog posts, and unrelated text.
-        - Be factual; do not hallucinate or infer information not in the text.
-        - For 'parent_company', include only true corporate ownership relationships, not partnerships or associations.
-        - Keep product names short and businesslike (no marketing adjectives).
-        - If any section is missing or uncertain, return null or an empty list.
-        - Do not include any prose, explanation, or Markdown — only JSON.
-
-        Website HTML content (may be truncated and noisy):
-        {context[:12000]}
-        """
-        
     try:
         completion = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model=model,
             messages=[
                 {"role": "system", "content": "You extract structured facts from noisy web text."},
                 {"role": "user", "content": prompt},
             ],
             temperature=0.2,
-            max_tokens=400,
+            max_tokens=max_tokens,
             # Ask the model to return strict JSON if supported
             response_format={"type": "json_object"},
         )
@@ -356,7 +349,47 @@ def llm_summarize(context: str, company_name: str) -> Optional[Dict[str, Optiona
         return None
 
 
-def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str]) -> Dict[str, Optional[str]]:
+def extract_domain_from_url(url: str) -> str:
+    """Extract clean domain from URL (e.g., 'https://www.apple.com' -> 'apple.com')."""
+    parsed = urlparse(url)
+    domain = parsed.netloc or parsed.path.split('/')[0]
+    # Remove www. prefix
+    if domain.startswith('www.'):
+        domain = domain[4:]
+    # Remove port if present
+    if ':' in domain:
+        domain = domain.split(':')[0]
+    return domain.lower()
+
+
+def fetch_apollo_people(domain: str) -> Optional[Dict]:
+    """Fetch people data from Apollo.io API for a given domain."""
+    api_key = os.getenv("APOLLO_API_KEY")
+    if not api_key:
+        print(f"  ⚠️  No APOLLO_API_KEY found in environment")
+        return None
+
+    try:
+        url = f"https://api.apollo.io/api/v1/mixed_people/api_search?q_organization_domains_list[]={domain}"
+        headers = {
+            "Cache-Control": "no-cache",
+            "Content-Type": "application/json",
+            "accept": "application/json",
+            "x-api-key": api_key,
+        }
+        
+        resp = requests.post(url, headers=headers, timeout=15)
+        if resp.status_code == 200:
+            return resp.json()
+        else:
+            print(f"  ⚠️  Apollo API returned status {resp.status_code}")
+            return None
+    except Exception as e:
+        print(f"  ⚠️  Apollo API request failed: {e}")
+        return None
+
+
+def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str], apollo_data: Optional[Dict] = None) -> Dict[str, Optional[str]]:
     result: Dict[str, Optional[str]] = {
         "company": company,
         "url": url,
@@ -365,6 +398,8 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         "management": None,
         "sources": "heuristics",
         "pages_crawled": ", ".join(pages_crawled[:10]) if pages_crawled else None,
+        "Apollo_Contacts": None,
+        "apollo_people_names": None,
     }
 
     if heuristics.get("products_raw"):
@@ -392,6 +427,55 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         result["management"] = llm.get("management") or result["management"]
         result["sources"] = "heuristics+llm"
 
+    # Parse Apollo data if available
+    if apollo_data:
+        try:
+            # Extract people from Apollo response
+            people = apollo_data.get("people", [])
+            if not people:
+                # Try alternative structure
+                people = apollo_data.get("data", {}).get("people", [])
+            
+            # Filter to only include people with email information
+            people_with_email = [p for p in people if p.get("has_email") is True]
+            
+            # Build Apollo_Contacts array and legacy names in a single loop
+            apollo_contacts = []
+            names = []
+            for person in people_with_email:
+                first_name = person.get("first_name", "").strip()
+                last_name_obfuscated = person.get("last_name_obfuscated", "").strip()
+                title = person.get("title", "").strip()
+                
+                # Extract last initial from obfuscated last name (first character)
+                last_initial = ""
+                if last_name_obfuscated:
+                    last_initial = last_name_obfuscated[0].upper()
+                
+                # Only process if we have at least a first name
+                if first_name:
+                    # Build Apollo_Contacts entry
+                    contact = {
+                        "first_name": first_name,
+                        "last_initial": last_initial,
+                        "title": title if title else None
+                    }
+                    apollo_contacts.append(contact)
+                    
+                    # Build legacy display name like "Carrie G."
+                    if last_name_obfuscated:
+                        names.append(f"{first_name} {last_initial}.")
+            
+            # Store as JSON string in Apollo_Contacts field
+            if apollo_contacts:
+                result["Apollo_Contacts"] = json.dumps(apollo_contacts, ensure_ascii=False)
+            
+            # Keep legacy field for backward compatibility
+            if names:
+                result["apollo_people_names"] = "; ".join(names[:50])  # Limit to 50 people
+        except Exception as e:
+            print(f"  ⚠️  Error parsing Apollo data: {e}")
+
     return result
 
 
@@ -407,6 +491,9 @@ def main():
     parser.add_argument("--max-depth", type=int, default=2, help="Maximum crawl depth per site")
     parser.add_argument("--delay", type=float, default=0.5, help="Delay between requests in seconds")
     parser.add_argument("--render-js", action="store_true", help="Use Playwright to render JavaScript")
+    parser.add_argument("--llm-model", type=str, default="gpt-4o-mini", help="OpenAI model for summarization")
+    parser.add_argument("--llm-max-tokens", type=int, default=1200, help="Max tokens for LLM response")
+    parser.add_argument("--llm-context-chars", type=int, default=20000, help="Max characters of context to send to LLM")
     args = parser.parse_args()
 
     csv_input = ensure_abs_path(os.path.join("in_progress", "files", "Test CSV.csv"))
@@ -459,13 +546,27 @@ def main():
         heur = aggregate_extractions(pages_html)
         
         print(f"  Running LLM analysis...")
-        llm = llm_summarize(heur.get("page_text_sample") or "", company)
+        llm = llm_summarize(
+            heur.get("page_text_sample") or "",
+            company,
+            model=args.llm_model,
+            max_tokens=args.llm_max_tokens,
+            context_chars=args.llm_context_chars,
+        )
         if llm:
             print(f"  ✅ LLM analysis complete")
         else:
             print(f"  ⚠️  LLM analysis skipped (no API key or error)")
+        
+        print(f"  Fetching Apollo.io people data...")
+        domain = extract_domain_from_url(url)
+        apollo_data = fetch_apollo_people(domain)
+        if apollo_data:
+            print(f"  ✅ Apollo data retrieved")
+        else:
+            print(f"  ⚠️  Apollo data skipped (no API key or error)")
             
-        results.append(normalize_result(company, url, heur, llm, ordered_urls))
+        results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data))
         print(f"  ✅ Completed: {company}")
 
     print(f"\n📝 Writing results...")
@@ -477,7 +578,10 @@ def main():
     # Write CSV
     with open(out_csv, "w", newline="", encoding="utf-8") as cf:
         writer = csv.writer(cf)
-        writer.writerow(["company", "url", "products", "parent_company", "management", "sources", "pages_crawled"])
+        writer.writerow([
+            "company", "url", "products", "parent_company", "management", "sources", "pages_crawled",
+            "Apollo_Contacts", "apollo_people_names"
+        ])
         for rec in results:
             writer.writerow([
                 rec.get("company"),
@@ -487,6 +591,8 @@ def main():
                 rec.get("management"),
                 rec.get("sources"),
                 rec.get("pages_crawled"),
+                rec.get("Apollo_Contacts"),
+                rec.get("apollo_people_names"),
             ])
     
     print(f"✅ All done! Results saved to:")
