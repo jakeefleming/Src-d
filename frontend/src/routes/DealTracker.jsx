@@ -47,6 +47,9 @@ function DealCard({ target, onDelete }) {
       {target.industry && (
         <div className="text-xs text-gray-500 mb-1">Industry: {target.industry}</div>
       )}
+      {!target.description && !target.industry && (
+        <div className="text-xs text-gray-400 italic">No additional information available</div>
+      )}
       <div className="text-xs text-gray-500">
         Last contacted: {target.lastContacted ? new Date(target.lastContacted).toLocaleDateString() : 'Not yet'}
       </div>
@@ -110,17 +113,20 @@ function DealTracker() {
     const groups = { outreach: [], engaged: [], diligence: [], ioi: [], loi: [] };
     for (const t of filteredTargets) {
       const stage = t.stage || 'outreach';
-      if (groups[stage]) groups[stage].push({
+      if (groups[stage]) {
+        const scraped = t.scrapedData || {};
+        groups[stage].push({
         id: t._id || t.id,
         company: t.name,
         stage: t.stage,
-        description: t.description || '',
+        description: t.description || scraped.description || scraped.summary || scraped.products || '',
         lastContacted: t.lastContacted || null,
-        industry: t.industry,
-        location: t.location,
-        headcount: t.headcount,
-        score: t.score,
-      });
+        industry: t.industry || scraped.industry || scraped.sector || '',
+        location: t.location || scraped.location || scraped.city || '',
+        headcount: t.headcount || scraped.headcount || scraped.employees || 0,
+        score: t.score || scraped.score || scraped.fit_score || 0,
+        });
+      }
     }
     return groups;
   }, [filteredTargets]);

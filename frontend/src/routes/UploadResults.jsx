@@ -148,9 +148,33 @@ function UploadResults() {
                         {result.url}
                       </a>
                     )}
+                    <div className="flex flex-wrap items-center gap-2 mt-2">
+                      {result.industry && (
+                        <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
+                          {result.industry}
+                        </span>
+                      )}
+                      {result.location && (
+                        <span className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm font-medium">
+                          📍 {result.location}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="result-content">
+                    <div className="result-section">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+                        <div>
+                          <label className="text-sm font-medium text-gray-600">Industry</label>
+                          <p className="mt-1 text-gray-900">{result.industry || 'Not specified'}</p>
+                        </div>
+                        <div>
+                          <label className="text-sm font-medium text-gray-600">Location</label>
+                          <p className="mt-1 text-gray-900">{result.location || 'Not specified'}</p>
+                        </div>
+                      </div>
+                    </div>
                     {result.products && (
                       <div className="result-section">
                         <h3 className="result-section-title">Products & Services</h3>
