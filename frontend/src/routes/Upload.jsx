@@ -119,9 +119,11 @@ function Upload() {
         const processResult = await apiProcessCSV(text, {
           limit: 5,
           renderJs: true,
-          maxPages: 10,
+          maxPages: 5,
           maxDepth: 1,
           delay: 0.01,
+          llmMaxTokens: 800,  // Reduced from 1200 for faster LLM responses
+          llmContextChars: 12000,  // Reduced from 20000 for faster processing
         });
         
         if (progressInterval) {
