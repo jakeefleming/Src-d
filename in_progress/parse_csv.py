@@ -337,10 +337,12 @@ def llm_summarize(
     prompt = (
         f"You are extracting structured company info.\n"
         f"Company: {company_name}\n"
-        "From the provided website text, summarize in JSON with keys: products, parent_company, management.\n"
+        "From the provided website text, summarize in JSON with keys: products, parent_company, management, industry, location.\n"
         "- products: concise description of main products/services (1-3 sentences). Don't use marketing language or adjectives. Keep it concise and to the point.\n"
         "- parent_company: name of parent if subsidiary; otherwise null or 'independent'. Do not confuse membership in a trade association or industry group with a parent company.\n"
         "- management: key leadership names and titles (comma-separated). If unknown, null.\n"
+        "- industry: primary industry or sector (e.g., 'Software', 'Healthcare', 'Manufacturing', 'Fintech'). Single word or short phrase. If unknown, null.\n"
+        "- location: primary business location, typically city and state/country (e.g., 'San Francisco, CA' or 'New York, NY'). If unknown, null.\n"
         "Respond with ONLY JSON. No prose.\n\n"
         f"Website text (may be noisy, extract best you can):\n{context[:context_chars]}"
     )
@@ -352,7 +354,7 @@ def llm_summarize(
                 {"role": "system", "content": "You extract structured facts from noisy web text."},
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.2,
+            temperature=0.1,
             max_tokens=max_tokens,
             # Ask the model to return strict JSON if supported
             response_format={"type": "json_object"},
@@ -422,6 +424,8 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         "products": None,
         "parent_company": None,
         "management": None,
+        "industry": None,
+        "location": None,
         "sources": "heuristics",
         "pages_crawled": ", ".join(pages_crawled[:10]) if pages_crawled else None,
         "Apollo_Contacts": None,
@@ -451,6 +455,8 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         result["products"] = llm.get("products") or result["products"]
         result["parent_company"] = llm.get("parent_company") or result["parent_company"]
         result["management"] = llm.get("management") or result["management"]
+        result["industry"] = llm.get("industry") or result["industry"]
+        result["location"] = llm.get("location") or result["location"]
         result["sources"] = "heuristics+llm"
 
     # Parse Apollo data if available
@@ -519,7 +525,7 @@ def main():
     parser.add_argument("--limit", type=int, default=5, help="Max number of companies to process (0 = all)")
     parser.add_argument("--crawl-all", action="store_true", help="Crawl entire site (overrides depth/pages)")
     parser.add_argument("--max-pages", type=int, default=6, help="Maximum pages per site")
-    parser.add_argument("--max-depth", type=int, default=2, help="Maximum crawl depth per site")
+    parser.add_argument("--max-depth", type=int, default=1, help="Maximum crawl depth per site")
     parser.add_argument("--delay", type=float, default=0.5, help="Delay between requests in seconds")
     parser.add_argument("--render-js", action="store_true", help="Use Playwright to render JavaScript")
     parser.add_argument("--llm-model", type=str, default="gpt-4o-mini", help="OpenAI model for summarization")
@@ -625,7 +631,7 @@ def main():
     with open(out_csv, "w", newline="", encoding="utf-8") as cf:
         writer = csv.writer(cf)
         writer.writerow([
-            "company", "url", "products", "parent_company", "management", "sources", "pages_crawled",
+            "company", "url", "products", "parent_company", "management", "industry", "location", "sources", "pages_crawled",
             "Apollo_Contacts", "apollo_people_names"
         ])
         for rec in results:
@@ -635,6 +641,8 @@ def main():
                 rec.get("products"),
                 rec.get("parent_company"),
                 rec.get("management"),
+                rec.get("industry"),
+                rec.get("location"),
                 rec.get("sources"),
                 rec.get("pages_crawled"),
                 rec.get("Apollo_Contacts"),

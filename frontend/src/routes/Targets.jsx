@@ -138,17 +138,50 @@ function Targets() {
       .slice(0, 3);
   }, [topTargets]);
 
-  const industries = useMemo(() => ['All', ...Array.from(new Set(topTargets.map(c => c.industry).filter(Boolean)))], [topTargets]);
-  const geos = useMemo(() => ['All', ...Array.from(new Set(topTargets.map(c => c.location).filter(Boolean)))], [topTargets]);
+  const industries = useMemo(() => {
+    const allIndustries = topTargets.map(c => 
+      c.industry || c.scrapedData?.industry || c.scrapedData?.sector
+    ).filter(Boolean);
+    return ['All', ...Array.from(new Set(allIndustries))];
+  }, [topTargets]);
+  
+  const geos = useMemo(() => {
+    const allLocations = topTargets.map(c => 
+      c.location || c.scrapedData?.location || c.scrapedData?.city
+    ).filter(Boolean);
+    return ['All', ...Array.from(new Set(allLocations))];
+  }, [topTargets]);
 
-  const filtered = useMemo(() => {
-    let list = [...topTargets];
-    if (industry !== 'All') list = list.filter(c => c.industry === industry);
-    if (geo !== 'All') list = list.filter(c => c.location === geo);
-    if (sortBy === 'Fit Score') list.sort((a,b) => (b.score || 0) - (a.score || 0));
-    else if (sortBy === 'Headcount') list.sort((a,b) => (b.headcount || 0) - (a.headcount || 0));
-    return list;
-  }, [topTargets, industry, geo, sortBy]);
+      const filtered = useMemo(() => {
+        let list = [...topTargets];
+        if (industry !== 'All') list = list.filter(c => {
+          const cIndustry = c.industry || c.scrapedData?.industry || c.scrapedData?.sector || '';
+          return cIndustry === industry;
+        });
+        if (geo !== 'All') list = list.filter(c => {
+          const cLocation = c.location || c.scrapedData?.location || c.scrapedData?.city || '';
+          return cLocation === geo;
+        });
+        if (sortBy === 'Fit Score') {
+          list.sort((a,b) => (b.score || 0) - (a.score || 0));
+        } else if (sortBy === 'Industry') {
+          list.sort((a,b) => {
+            const aIndustry = (a.industry || a.scrapedData?.industry || a.scrapedData?.sector || '').toLowerCase();
+            const bIndustry = (b.industry || b.scrapedData?.industry || b.scrapedData?.sector || '').toLowerCase();
+            return aIndustry.localeCompare(bIndustry);
+          });
+        } else if (sortBy === 'Geography') {
+          list.sort((a,b) => {
+            const aLocation = (a.location || a.scrapedData?.location || a.scrapedData?.city || 'N/A').toLowerCase();
+            const bLocation = (b.location || b.scrapedData?.location || b.scrapedData?.city || 'N/A').toLowerCase();
+            // Put N/A at the bottom
+            if (aLocation === 'n/a' && bLocation !== 'n/a') return 1;
+            if (aLocation !== 'n/a' && bLocation === 'n/a') return -1;
+            return aLocation.localeCompare(bLocation);
+          });
+        }
+        return list;
+      }, [topTargets, industry, geo, sortBy]);
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -191,7 +224,8 @@ function Targets() {
               <label className="block text-sm font-medium text-gray-700 mb-1">Sort by</label>
               <select value={sortBy} onChange={(e)=>setSortBy(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500">
                 <option>Fit Score</option>
-                <option>Headcount</option>
+                <option>Industry</option>
+                <option>Geography</option>
               </select>
             </div>
           </div>
@@ -233,10 +267,11 @@ function Targets() {
                       {company.name}
                     </Link>
                   </h2>
-                  <p className="text-sm text-gray-500">{company.industry || 'Unspecified'}</p>
+                  <p className="text-sm text-gray-500">
+                    {company.industry || company.scrapedData?.industry || company.scrapedData?.sector || 'Uncategorized'}
+                  </p>
                   <div className="mt-2 text-sm text-gray-700">
-                    <p>Headcount: {company.headcount || 'N/A'}</p>
-                    <p>Location: {company.location || 'N/A'}</p>
+                    <p>Location: {company.location || company.scrapedData?.location || company.scrapedData?.city || 'N/A'}</p>
                   </div>
                   <div className="mt-3 flex items-center justify-between">
                     <ScoreBadge score={company.score || 0} />

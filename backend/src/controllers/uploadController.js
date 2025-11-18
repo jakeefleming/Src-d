@@ -1,7 +1,7 @@
 import Upload from '../models/Upload.js';
 import User from '../models/User.js';
 import Target from '../models/Target.js';
-import { parseCSV, companyToTarget } from '../utils/csvParser.js';
+import { parseCSV, companyToTarget, inferIndustryFromText } from '../utils/csvParser.js';
 
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
@@ -127,7 +127,15 @@ export async function updateUpload(req, res, next) {
                 if (scraped) {
                   matchedCount++;
                   // Merge scraped data - prefer scraped values but keep CSV values as fallback
-                  target.industry = scraped.industry || scraped.sector || target.industry;
+                  // For industry: try scraped data first, then infer from description/products if missing
+                  let industry = scraped.industry || scraped.sector || target.industry;
+                  if (!industry) {
+                    // Infer from description, products, or summary
+                    const textToAnalyze = scraped.description || scraped.summary || scraped.products || target.description || '';
+                    industry = inferIndustryFromText(textToAnalyze);
+                  }
+                  target.industry = industry || target.industry || 'Uncategorized';
+                  
                   target.location = scraped.location || scraped.city || target.location;
                   target.headcount = scraped.headcount || scraped.employees || target.headcount;
                   target.score = scraped.score || scraped.fit_score || target.score;
@@ -135,6 +143,14 @@ export async function updateUpload(req, res, next) {
                   target.website = scraped.website || scraped.url || target.website || '';
                   target.revenue = scraped.revenue || scraped.revenue_range || target.revenue || '';
                   target.scrapedData = scraped; // Store full scraped data object
+                } else {
+                  // Even if no scraped data matched, try to infer industry from target's description
+                  if (!target.industry || target.industry === 'Uncategorized') {
+                    const inferred = inferIndustryFromText(target.description || '');
+                    if (inferred) {
+                      target.industry = inferred;
+                    }
+                  }
                 }
               });
               console.log(`Matched ${matchedCount} of ${processingResults.length} scraped results to CSV targets`);
