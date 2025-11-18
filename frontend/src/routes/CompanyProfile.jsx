@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
@@ -44,12 +44,39 @@ function CompanyProfile() {
     });
   }, [loadTargets]);
 
-  // Find target by matching slugified name
+  // Find target by matching slugified name and load contacts from scraped data
   useEffect(() => {
     if (targets.length > 0) {
       const found = targets.find((t) => slugify(t.name) === companySlug);
       setTarget(found || null);
-      setContacts([]); // Reset contacts for now
+      
+      // Load contacts from scraped data if available
+      if (found?.scrapedData?.Apollo_Contacts) {
+        try {
+          const contactsJson = found.scrapedData.Apollo_Contacts;
+          const parsedContacts = typeof contactsJson === 'string' ? JSON.parse(contactsJson) : contactsJson;
+          if (Array.isArray(parsedContacts)) {
+            const formattedContacts = parsedContacts.map((contact, idx) => ({
+              id: `contact-${idx}`,
+              name: `${contact.first_name || ''} ${contact.last_name || contact.last_initial || ''}`.trim() || 'Unknown',
+              title: contact.title || '',
+              email: contact.email || '',
+              photo: contact.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.first_name || 'Contact')}&background=random`,
+              status: 'No Contact',
+              note: '',
+              lastOutreached: null,
+            }));
+            setContacts(formattedContacts);
+          } else {
+            setContacts([]);
+          }
+        } catch (error) {
+          console.error('Failed to parse contacts:', error);
+          setContacts([]);
+        }
+      } else {
+        setContacts([]);
+      }
     }
   }, [targets, companySlug]);
 
@@ -147,14 +174,15 @@ function CompanyProfile() {
     );
   }
 
+  // Extract data from target and scrapedData, with scrapedData taking precedence
+  const scraped = target.scrapedData || {};
   const company = {
     name: target.name,
-    industry: target.industry || 'Uncategorized',
-    size: target.headcount ? `${target.headcount} employees` : '—',
-    location: target.location || '—',
-    summary: target.description || 'No description available.',
-    website: target.website || '',
-    revenue: target.revenue || '',
+    industry: target.industry || scraped.industry || scraped.sector || 'Uncategorized',
+    location: target.location || scraped.location || scraped.city || '—',
+    summary: target.description || scraped.description || scraped.summary || scraped.products || 'No description available.',
+    website: target.website || scraped.website || scraped.url || '',
+    revenue: target.revenue || scraped.revenue || scraped.revenue_range || '',
     scrapedData: target.scrapedData || null,
   };
 
@@ -183,9 +211,18 @@ function CompanyProfile() {
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pr-12">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{company.name}</h1>
-              <p className="text-gray-600 mt-1">
-                {company.industry} • {company.size} • {company.location}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                {company.industry && company.industry !== 'Uncategorized' && (
+                  <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
+                    {company.industry}
+                  </span>
+                )}
+                {company.location && company.location !== '—' && (
+                  <span className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm font-medium">
+                    📍 {company.location}
+                  </span>
+                )}
+              </div>
               <p className="mt-3 text-gray-700">{company.summary}</p>
             </div>
             <div className="w-full sm:w-auto flex flex-col gap-3">
@@ -243,6 +280,14 @@ function CompanyProfile() {
         <div className="bg-white rounded-xl shadow p-6 mb-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Company Details</h2>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-sm font-medium text-gray-600">Industry</label>
+              <p className="mt-1 text-gray-900">{company.industry && company.industry !== 'Uncategorized' ? company.industry : 'Not specified'}</p>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-600">Location</label>
+              <p className="mt-1 text-gray-900">{company.location && company.location !== '—' ? company.location : 'Not specified'}</p>
+            </div>
             {company.website && (
               <div>
                 <label className="text-sm font-medium text-gray-600">Website</label>
@@ -266,12 +311,6 @@ function CompanyProfile() {
             )}
             {company.scrapedData && (
               <>
-                {company.scrapedData.products && (
-                  <div className="md:col-span-2">
-                    <label className="text-sm font-medium text-gray-600">Products & Services</label>
-                    <p className="mt-1 text-gray-900">{company.scrapedData.products}</p>
-                  </div>
-                )}
                 {company.scrapedData.parent_company && (
                   <div>
                     <label className="text-sm font-medium text-gray-600">Parent Company</label>
@@ -306,21 +345,6 @@ function CompanyProfile() {
                   <div className="md:col-span-2">
                     <label className="text-sm font-medium text-gray-600">Key People</label>
                     <p className="mt-1 text-gray-900">{company.scrapedData.key_people}</p>
-                  </div>
-                )}
-                {company.scrapedData.pages_crawled && (
-                  <div className="md:col-span-2">
-                    <label className="text-sm font-medium text-gray-600">Pages Crawled</label>
-                    <p className="mt-1 text-sm text-gray-700">
-                      {company.scrapedData.pages_crawled.split(',').slice(0, 5).join(', ')}
-                      {company.scrapedData.pages_crawled.split(',').length > 5 && '...'}
-                    </p>
-                  </div>
-                )}
-                {company.scrapedData.sources && (
-                  <div className="md:col-span-2">
-                    <label className="text-sm font-medium text-gray-600">Sources</label>
-                    <p className="mt-1 text-sm text-gray-700">{company.scrapedData.sources}</p>
                   </div>
                 )}
               </>
