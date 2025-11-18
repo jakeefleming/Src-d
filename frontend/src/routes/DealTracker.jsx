@@ -142,11 +142,10 @@ function DealTracker() {
   const handleDeleteConfirm = async () => {
     if (!deleteModal) return;
     try {
-      // Remove from pipeline by setting stage to null (moves back to Top Targets)
-      await updateTarget(deleteModal.targetId, { stage: null });
+      await deleteTarget(deleteModal.targetId);
       setDeleteModal(null);
     } catch (err) {
-      console.error('Failed to remove target from pipeline:', err);
+      console.error('Failed to delete target:', err);
     }
   };
 
@@ -217,9 +216,9 @@ function DealTracker() {
               className="bg-white rounded-xl shadow-xl p-6 max-w-md w-full mx-4"
               onClick={(e) => e.stopPropagation()}
             >
-              <h2 className="text-xl font-bold text-gray-900 mb-4">Remove from Pipeline</h2>
+              <h2 className="text-xl font-bold text-gray-900 mb-4">Delete Target</h2>
               <p className="text-gray-600 mb-6">
-                Are you sure you want to remove <span className="font-semibold">{deleteModal.companyName}</span> from your pipeline? This will move it back to Top Targets. This action cannot be undone.
+                Are you sure you want to delete <span className="font-semibold">{deleteModal.companyName}</span>? This removes the company from your pipeline and Top Targets. This action cannot be undone.
               </p>
               <div className="flex justify-end gap-3">
                 <Button 
@@ -229,12 +228,12 @@ function DealTracker() {
                 >
                   Cancel
                 </Button>
-                  <Button 
-                  variant="primary" 
+                <Button 
+                  variant="danger" 
                   onClick={handleDeleteConfirm}
-                  className="px-2 py-1 text-sm bg-red-600 hover:bg-red-700 text-white"
+                  className="px-2 py-1 text-sm"
                 >
-                  Yes, Remove
+                  Yes, Delete
                 </Button>
               </div>
             </div>

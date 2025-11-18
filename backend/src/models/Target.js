@@ -3,6 +3,7 @@ import mongoose from 'mongoose';
 const targetSchema = new mongoose.Schema(
   {
     userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    uploadId: { type: mongoose.Schema.Types.ObjectId, ref: 'Upload', default: null, index: true },
     name: { type: String, required: true, trim: true },
     industry: { type: String, default: '', trim: true },
     location: { type: String, default: '', trim: true },
@@ -19,6 +20,10 @@ const targetSchema = new mongoose.Schema(
       index: true,
     },
     lastContacted: { type: Date },
+    // Scraped/enriched data from web crawling
+    website: { type: String, default: '', trim: true },
+    revenue: { type: String, default: '', trim: true },
+    scrapedData: { type: mongoose.Schema.Types.Mixed, default: null }, // Store full scraped data object
   },
   { timestamps: true }
 );
@@ -27,6 +32,8 @@ const targetSchema = new mongoose.Schema(
 targetSchema.index({ userId: 1, stage: 1 });
 // Index for finding targets not in pipeline (for Top Targets page)
 targetSchema.index({ userId: 1, stage: null });
+// Index for finding targets by upload
+targetSchema.index({ userId: 1, uploadId: 1 });
 
 export default mongoose.models.Target || mongoose.model('Target', targetSchema);
 

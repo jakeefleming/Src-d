@@ -122,11 +122,22 @@ function UploadResults() {
           <div className="results-grid">
             {results.map((result, index) => {
               const apolloContacts = parseApolloContacts(result.Apollo_Contacts);
+              // Get company name from various possible fields
+              const companyName = result.company || result.name || result.company_name || 'Unknown Company';
+              // Create slug for routing
+              const companySlug = companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
               
               return (
                 <div key={index} className="result-card">
                   <div className="result-card-header">
-                    <h2 className="result-company-name">{result.company || 'Unknown Company'}</h2>
+                    <h2 className="result-company-name">
+                      <button
+                        onClick={() => navigate(`/company/${companySlug}`)}
+                        className="text-blue-600 hover:text-blue-800 hover:underline font-semibold"
+                      >
+                        {companyName}
+                      </button>
+                    </h2>
                     {result.url && (
                       <a 
                         href={result.url} 
