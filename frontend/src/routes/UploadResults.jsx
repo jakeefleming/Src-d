@@ -1,0 +1,209 @@
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import Header from '../components/Header';
+import Button from '../components/Button';
+import { useUserStore } from '../stores/userStore';
+import { apiListUploads } from '../lib/uploads.js';
+import './UploadResults.css';
+
+function UploadResults() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { ensureUser } = useUserStore();
+  const [upload, setUpload] = useState(null);
+  const [results, setResults] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    loadUpload();
+  }, [id]);
+
+  const loadUpload = async () => {
+    try {
+      const ensured = await ensureUser();
+      const uploads = await apiListUploads(ensured._id);
+      const found = uploads.find(u => (u._id || u.id) === id);
+      
+      if (found) {
+        setUpload(found);
+        if (found.processingResults && Array.isArray(found.processingResults)) {
+          setResults(found.processingResults);
+        } else if (found.processingResults) {
+          // Handle case where it might be stored differently
+          setResults(Array.isArray(found.processingResults) ? found.processingResults : []);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to load upload:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const parseApolloContacts = (contactsJson) => {
+    if (!contactsJson) return [];
+    try {
+      return JSON.parse(contactsJson);
+    } catch {
+      return [];
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="upload-results-page">
+        <Header />
+        <main className="upload-results-main">
+          <div className="loading-container">
+            <div className="loading-spinner"></div>
+            <p>Loading results...</p>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!upload) {
+    return (
+      <div className="upload-results-page">
+        <Header />
+        <main className="upload-results-main">
+          <div className="error-container">
+            <p>Upload not found</p>
+            <Button onClick={() => navigate('/uploads')}>Back to Uploads</Button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  if (!results || results.length === 0) {
+    return (
+      <div className="upload-results-page">
+        <Header />
+        <main className="upload-results-main">
+          <div className="upload-results-container">
+            <div className="upload-results-header">
+              <div>
+                <h1 className="upload-results-title">Processing Results</h1>
+                <p className="upload-results-subtitle">{upload.name}</p>
+              </div>
+              <Button variant="secondary" onClick={() => navigate('/uploads')}>
+                Back to Uploads
+              </Button>
+            </div>
+            <div className="no-results">
+              <p>No processing results available yet.</p>
+              <p className="no-results-note">Results will appear here once processing is complete.</p>
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
+  return (
+    <div className="upload-results-page">
+      <Header />
+      <main className="upload-results-main">
+        <div className="upload-results-container">
+          <div className="upload-results-header">
+            <div>
+              <h1 className="upload-results-title">Processing Results</h1>
+              <p className="upload-results-subtitle">
+                {upload.name} • {results.length} {results.length === 1 ? 'company' : 'companies'}
+              </p>
+            </div>
+            <Button variant="secondary" onClick={() => navigate('/uploads')}>
+              Back to Uploads
+            </Button>
+          </div>
+
+          <div className="results-grid">
+            {results.map((result, index) => {
+              const apolloContacts = parseApolloContacts(result.Apollo_Contacts);
+              
+              return (
+                <div key={index} className="result-card">
+                  <div className="result-card-header">
+                    <h2 className="result-company-name">{result.company || 'Unknown Company'}</h2>
+                    {result.url && (
+                      <a 
+                        href={result.url} 
+                        target="_blank" 
+                        rel="noopener noreferrer"
+                        className="result-url"
+                      >
+                        {result.url}
+                      </a>
+                    )}
+                  </div>
+
+                  <div className="result-content">
+                    {result.products && (
+                      <div className="result-section">
+                        <h3 className="result-section-title">Products & Services</h3>
+                        <p className="result-section-content">{result.products}</p>
+                      </div>
+                    )}
+
+                    {result.parent_company && (
+                      <div className="result-section">
+                        <h3 className="result-section-title">Parent Company</h3>
+                        <p className="result-section-content">{result.parent_company}</p>
+                      </div>
+                    )}
+
+                    {result.management && (
+                      <div className="result-section">
+                        <h3 className="result-section-title">Management</h3>
+                        <p className="result-section-content">{result.management}</p>
+                      </div>
+                    )}
+
+                    {apolloContacts.length > 0 && (
+                      <div className="result-section">
+                        <h3 className="result-section-title">Contacts ({apolloContacts.length})</h3>
+                        <div className="contacts-list">
+                          {apolloContacts.map((contact, idx) => (
+                            <div key={idx} className="contact-item">
+                              <span className="contact-name">
+                                {contact.first_name} {contact.last_initial}.
+                              </span>
+                              {contact.title && (
+                                <span className="contact-title">{contact.title}</span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {result.pages_crawled && (
+                      <div className="result-section">
+                        <h3 className="result-section-title">Pages Crawled</h3>
+                        <p className="result-section-content small">
+                          {result.pages_crawled.split(',').slice(0, 3).join(', ')}
+                          {result.pages_crawled.split(',').length > 3 && '...'}
+                        </p>
+                      </div>
+                    )}
+
+                    {result.sources && (
+                      <div className="result-meta">
+                        <span className="result-sources">Sources: {result.sources}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default UploadResults;
+

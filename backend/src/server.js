@@ -9,6 +9,7 @@ import assetRoutes from './routes/assetRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import targetRoutes from './routes/targetRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
+import csvProcessorRoutes from './routes/csvProcessorRoutes.js';
 
 dotenv.config();
 
@@ -39,6 +40,7 @@ app.use('/api/portfolio', assetRoutes);
 app.use('/api/users/:userId/uploads', uploadRoutes);
 app.use('/api/targets', targetRoutes);
 app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/process-csv', csvProcessorRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;

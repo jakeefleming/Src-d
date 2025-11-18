@@ -35,12 +35,38 @@ def read_companies_from_csv(csv_path: str) -> List[Tuple[str, str]]:
     companies: List[Tuple[str, str]] = []
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
+        first_row = True
         for row in reader:
             if not row or len(row) < 2:
                 continue
+            
             name = row[0].strip()
             url = row[1].strip()
-            if name and url:
+            
+            # Skip header row - check if first row looks like headers
+            if first_row:
+                first_row = False
+                name_lower = name.lower()
+                url_lower = url.lower() if url else ""
+                
+                # Common header patterns
+                header_patterns = [
+                    "company", "name", "company name", "organization", "org",
+                    "url", "website", "link", "web", "domain", "site"
+                ]
+                
+                # Check if this looks like a header row
+                is_header = (
+                    any(pattern in name_lower for pattern in header_patterns) or
+                    any(pattern in url_lower for pattern in ["url", "website", "link", "web", "domain", "site"]) or
+                    not url.startswith(("http://", "https://", "www."))  # URL doesn't look like a real URL
+                )
+                
+                if is_header:
+                    continue
+            
+            # Validate URL format
+            if name and url and (url.startswith(("http://", "https://", "www.")) or "." in url):
                 companies.append((name, url))
     return companies
 
@@ -436,13 +462,18 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
                 # Try alternative structure
                 people = apollo_data.get("data", {}).get("people", [])
             
-            # Filter to only include people with email information
+            # Filter to only include people with email information (if available)
             people_with_email = [p for p in people if p.get("has_email") is True]
+            if people_with_email:
+                selected_people = people_with_email
+            else:
+                # Fallback: take the top two people even if no email info
+                selected_people = people[:2]
             
             # Build Apollo_Contacts array and legacy names in a single loop
             apollo_contacts = []
             names = []
-            for person in people_with_email:
+            for person in selected_people:
                 first_name = person.get("first_name", "").strip()
                 last_name_obfuscated = person.get("last_name_obfuscated", "").strip()
                 title = person.get("title", "").strip()
@@ -494,18 +525,33 @@ def main():
     parser.add_argument("--llm-model", type=str, default="gpt-4o-mini", help="OpenAI model for summarization")
     parser.add_argument("--llm-max-tokens", type=int, default=1200, help="Max tokens for LLM response")
     parser.add_argument("--llm-context-chars", type=int, default=20000, help="Max characters of context to send to LLM")
+    parser.add_argument("--input", type=str, help="Input CSV file path")
+    parser.add_argument("--output-dir", type=str, help="Output directory for results")
     args = parser.parse_args()
 
-    csv_input = ensure_abs_path(os.path.join("in_progress", "files", "Test CSV.csv"))
-    out_jsonl = ensure_abs_path(os.path.join("in_progress", "output", "company_info.jsonl"))
-    out_csv = ensure_abs_path(os.path.join("in_progress", "output", "company_info.csv"))
+    # Use provided input or default
+    if args.input:
+        csv_input = ensure_abs_path(args.input)
+    else:
+        csv_input = ensure_abs_path(os.path.join("in_progress", "files", "Test CSV.csv"))
+    
+    # Use provided output directory or default
+    if args.output_dir:
+        output_dir = ensure_abs_path(args.output_dir)
+    else:
+        output_dir = ensure_abs_path(os.path.join("in_progress", "output"))
+    
+    # Generate unique output filenames with timestamp
+    timestamp = int(time.time() * 1000)
+    out_jsonl = os.path.join(output_dir, f"company_info_{timestamp}.jsonl")
+    out_csv = os.path.join(output_dir, f"company_info_{timestamp}.csv")
 
     companies = read_companies_from_csv(csv_input)
     if args.limit and args.limit > 0:
         companies = companies[:args.limit]
     print(f"Found {len(companies)} companies to process (limit={args.limit})")
 
-    os.makedirs(os.path.dirname(out_jsonl), exist_ok=True)
+    os.makedirs(output_dir, exist_ok=True)
 
     results: List[Dict[str, Optional[str]]] = []
 
@@ -602,5 +648,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-
 
