@@ -1,0 +1,98 @@
+.upload-results-page {
+  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50;
+}
+
+.upload-results-main {
+  @apply max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8;
+}
+
+.upload-results-container {
+  @apply bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-8 border border-white/50;
+}
+
+.upload-results-header {
+  @apply flex justify-between items-start mb-8 pb-6 border-b border-gray-200;
+}
+
+.upload-results-title {
+  @apply text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-2;
+}
+
+.upload-results-subtitle {
+  @apply text-gray-600 text-lg;
+}
+
+.loading-container,
+.error-container,
+.no-results {
+  @apply text-center py-12;
+}
+
+.no-results-note {
+  @apply text-gray-500 text-sm mt-2;
+}
+
+.results-grid {
+  @apply grid grid-cols-1 lg:grid-cols-2 gap-6;
+}
+
+.result-card {
+  @apply bg-white rounded-xl shadow-md border border-gray-200 p-6 hover:shadow-lg transition-shadow;
+}
+
+.result-card-header {
+  @apply mb-4 pb-4 border-b border-gray-200;
+}
+
+.result-company-name {
+  @apply text-2xl font-bold text-gray-900 mb-2;
+}
+
+.result-url {
+  @apply text-blue-600 hover:text-blue-800 text-sm break-all;
+}
+
+.result-content {
+  @apply space-y-4;
+}
+
+.result-section {
+  @apply space-y-2;
+}
+
+.result-section-title {
+  @apply text-sm font-semibold text-gray-700 uppercase tracking-wide;
+}
+
+.result-section-content {
+  @apply text-gray-800 leading-relaxed;
+}
+
+.result-section-content.small {
+  @apply text-sm text-gray-600;
+}
+
+.contacts-list {
+  @apply space-y-2;
+}
+
+.contact-item {
+  @apply flex items-center gap-3 p-2 bg-gray-50 rounded-lg;
+}
+
+.contact-name {
+  @apply font-medium text-gray-900;
+}
+
+.contact-title {
+  @apply text-sm text-gray-600;
+}
+
+.result-meta {
+  @apply mt-4 pt-4 border-t border-gray-200;
+}
+
+.result-sources {
+  @apply text-xs text-gray-500;
+}
+

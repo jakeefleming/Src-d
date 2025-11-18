@@ -50,6 +50,18 @@
   @apply text-sm text-red-700 mt-3 p-4 bg-red-50 border-2 border-red-300 rounded-xl font-semibold;
 }
 
+.upload-processing {
+  @apply text-sm text-blue-700 mt-3 p-4 bg-blue-50 border-2 border-blue-300 rounded-xl font-semibold;
+}
+
+.upload-processing-note {
+  @apply text-xs text-blue-600 mt-2 font-normal;
+}
+
+.upload-success {
+  @apply text-sm text-green-700 mt-3 p-4 bg-green-50 border-2 border-green-300 rounded-xl font-semibold;
+}
+
 .upload-actions {
   @apply flex gap-4 justify-end pt-6 border-t border-gray-200 mt-8;
 }

@@ -13,6 +13,7 @@ import Portfolio from './routes/Portfolio';
 import AddAsset from './routes/AddAsset';
 import EditAsset from './routes/EditAsset';
 import CompanyProfile from './routes/CompanyProfile';
+import UploadResults from './routes/UploadResults';
 
 function App() {
   return (
@@ -42,6 +43,14 @@ function App() {
           element={
             <ProtectedRoute>
               <Uploads />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/uploads/:id/results"
+          element={
+            <ProtectedRoute>
+              <UploadResults />
             </ProtectedRoute>
           }
         />

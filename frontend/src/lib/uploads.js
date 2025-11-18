@@ -12,4 +12,8 @@ export async function apiUpdateUpload(userId, id, payload) {
   return httpPut(`/api/users/${userId}/uploads/${id}`, payload);
 }
 
+export async function apiProcessCSV(csvContent, options = {}) {
+  return httpPost('/api/process-csv', { csvContent, options });
+}
+
 
