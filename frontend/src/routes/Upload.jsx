@@ -117,10 +117,10 @@ function Upload() {
       
       try {
         const processResult = await apiProcessCSV(text, {
-          limit: 3,
+          limit: 5,
           renderJs: true,
-          maxPages: 50,
-          maxDepth: 4,
+          maxPages: 10,
+          maxDepth: 1,
           delay: 0.01,
         });
         
