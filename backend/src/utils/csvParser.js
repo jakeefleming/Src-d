@@ -1,4 +1,48 @@
 /**
+ * Infer industry from text (description, products, etc.)
+ * @param {string} text - Text to analyze
+ * @returns {string} Inferred industry or empty string
+ */
+export function inferIndustryFromText(text) {
+  if (!text || typeof text !== 'string') return '';
+  
+  const textLower = text.toLowerCase();
+  
+  // Industry keyword mappings (order matters - more specific first)
+  const industryPatterns = [
+    { keywords: ['saas', 'software as a service', 'cloud software', 'enterprise software', 'application software'], industry: 'Software' },
+    { keywords: ['fintech', 'financial technology', 'payment processing', 'banking software', 'trading platform', 'cryptocurrency', 'blockchain'], industry: 'Fintech' },
+    { keywords: ['healthtech', 'health tech', 'medical device', 'healthcare software', 'electronic health records', 'ehr', 'telemedicine'], industry: 'Healthcare' },
+    { keywords: ['edtech', 'education technology', 'learning management', 'online learning', 'educational software'], industry: 'EdTech' },
+    { keywords: ['manufacturing', 'industrial equipment', 'machinery', 'factory automation', 'cnc'], industry: 'Manufacturing' },
+    { keywords: ['energy', 'solar', 'wind power', 'renewable energy', 'oil and gas', 'utilities'], industry: 'Energy' },
+    { keywords: ['retail', 'e-commerce', 'online store', 'marketplace', 'shopping platform'], industry: 'Retail' },
+    { keywords: ['real estate', 'property management', 'real estate tech', 'proptech'], industry: 'Real Estate' },
+    { keywords: ['logistics', 'supply chain', 'warehouse', 'shipping', 'transportation', 'freight'], industry: 'Logistics' },
+    { keywords: ['marketing', 'advertising', 'digital marketing', 'crm', 'marketing automation'], industry: 'Marketing' },
+    { keywords: ['cybersecurity', 'security software', 'data protection', 'network security'], industry: 'Cybersecurity' },
+    { keywords: ['ai', 'artificial intelligence', 'machine learning', 'deep learning', 'neural network'], industry: 'AI/ML' },
+    { keywords: ['biotech', 'biotechnology', 'pharmaceutical', 'drug development', 'life sciences'], industry: 'Biotech' },
+    { keywords: ['food', 'restaurant', 'food service', 'food delivery', 'food tech'], industry: 'Food & Beverage' },
+    { keywords: ['construction', 'building materials', 'construction software', 'project management software'], industry: 'Construction' },
+    { keywords: ['automotive', 'car', 'vehicle', 'automotive technology'], industry: 'Automotive' },
+    { keywords: ['telecommunications', 'telecom', 'wireless', '5g', 'network infrastructure'], industry: 'Telecommunications' },
+    { keywords: ['media', 'entertainment', 'streaming', 'content platform', 'publishing'], industry: 'Media & Entertainment' },
+    { keywords: ['consulting', 'professional services', 'business services'], industry: 'Professional Services' },
+    { keywords: ['software', 'platform', 'application', 'app development', 'web development'], industry: 'Software' },
+  ];
+  
+  // Check each pattern
+  for (const pattern of industryPatterns) {
+    if (pattern.keywords.some(keyword => textLower.includes(keyword))) {
+      return pattern.industry;
+    }
+  }
+  
+  return '';
+}
+
+/**
  * Parse CSV content and extract company information
  * @param {string} csvContent - Raw CSV file content
  * @returns {Array<Object>} Array of parsed company objects
@@ -121,9 +165,10 @@ function parseCSVLine(line) {
  * Convert parsed company data to Target format
  * @param {Object} companyData - Parsed company data
  * @param {string} userId - User ID to associate with
+ * @param {string} uploadId - Optional upload ID to associate with
  * @returns {Object} Target document data
  */
-export function companyToTarget(companyData, userId) {
+export function companyToTarget(companyData, userId, uploadId = null) {
   // Extract description from products or other fields
   const descriptionParts = [];
   if (companyData.products) {
@@ -147,32 +192,24 @@ export function companyToTarget(companyData, userId) {
   if (companyData.location) score += 5;
   score = Math.min(100, score);
 
-  // Infer industry from products or leave empty
+  // Infer industry from products, description, or other fields
   let industry = companyData.industry || '';
-  if (!industry && companyData.products) {
-    // Try to infer industry from products keywords
-    const productsLower = companyData.products.toLowerCase();
-    if (productsLower.includes('software') || productsLower.includes('saas') || productsLower.includes('platform')) {
-      industry = 'Software';
-    } else if (productsLower.includes('manufacturing') || productsLower.includes('machinery')) {
-      industry = 'Manufacturing';
-    } else if (productsLower.includes('health') || productsLower.includes('medical')) {
-      industry = 'Healthcare';
-    } else if (productsLower.includes('energy') || productsLower.includes('solar')) {
-      industry = 'Energy';
-    } else if (productsLower.includes('finance') || productsLower.includes('fintech')) {
-      industry = 'Fintech';
-    }
+  if (!industry) {
+    industry = inferIndustryFromText(
+      companyData.products || companyData.description || ''
+    );
   }
 
   return {
     userId: userId,
+    uploadId: uploadId,
     name: companyData.name,
     industry: industry || 'Uncategorized',
     location: companyData.location || '',
     headcount: companyData.headcount || 0,
     score: score,
     description: descriptionParts.join(' | ') || '',
+    website: companyData.url || companyData.website || '',
     featured: false, // Will be set to true for top 3 by score
     stage: null, // Not in pipeline initially
   };

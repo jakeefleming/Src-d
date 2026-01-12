@@ -17,9 +17,9 @@ export async function processCSV(req, res, next) {
     
     // Set default options with user-specified flags
     const processingOptions = {
-      limit: options.limit ?? 3,
-      maxPages: options.maxPages ?? 50,
-      maxDepth: options.maxDepth ?? 4,
+      limit: options.limit ?? 5,
+      maxPages: options.maxPages ?? 5,
+      maxDepth: options.maxDepth ?? 1,
       delay: options.delay ?? 0.01,
       renderJs: options.renderJs !== false, // Default to true
       ...options,

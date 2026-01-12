@@ -30,7 +30,7 @@ Currently, do the following steps in the terminal to run the code:
 * Clone the repository
 * cd into the backend folder
 * run 'npm install'
-* run 'npm start'
+* run 'node src/server.js'
 * cd into the frontend folder
 * run 'npm install'
 * run 'npm run dev'

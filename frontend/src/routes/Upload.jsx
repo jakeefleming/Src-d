@@ -16,6 +16,8 @@ function Upload() {
   const [submitting, setSubmitting] = useState(false);
   const [processing, setProcessing] = useState(false);
   const [processingResults, setProcessingResults] = useState(null);
+  const [progress, setProgress] = useState(0);
+  const [currentStage, setCurrentStage] = useState('');
 
   const handleFileChange = (e) => {
     const selectedFile = e.target.files?.[0];
@@ -85,14 +87,51 @@ function Upload() {
 
       // Process CSV with Python script
       setProcessing(true);
+      setProgress(0);
+      setCurrentStage('Initializing...');
+      
+      let progressInterval = null;
+      
+      // Simulate progress updates
+      progressInterval = setInterval(() => {
+        setProgress((prev) => {
+          if (prev >= 90) return prev; // Don't go to 100% until done
+          const newProgress = prev + Math.random() * 5; // Increment by 0-5%
+          
+          // Update stage based on progress
+          if (newProgress < 20) {
+            setCurrentStage('Uploading and parsing CSV...');
+          } else if (newProgress < 40) {
+            setCurrentStage('Starting web crawling...');
+          } else if (newProgress < 60) {
+            setCurrentStage('Crawling company websites...');
+          } else if (newProgress < 80) {
+            setCurrentStage('Analyzing with AI...');
+          } else {
+            setCurrentStage('Finalizing results...');
+          }
+          
+          return newProgress;
+        });
+      }, 500);
+      
       try {
         const processResult = await apiProcessCSV(text, {
-          limit: 3,
+          limit: 5,
           renderJs: true,
-          maxPages: 50,
-          maxDepth: 4,
+          maxPages: 5,
+          maxDepth: 1,
           delay: 0.01,
+          llmMaxTokens: 800,  // Reduced from 1200 for faster LLM responses
+          llmContextChars: 12000,  // Reduced from 20000 for faster processing
         });
+        
+        if (progressInterval) {
+          clearInterval(progressInterval);
+          progressInterval = null;
+        }
+        setProgress(100);
+        setCurrentStage('Complete!');
         
         setProcessingResults(processResult);
         console.log('Processing complete:', processResult);
@@ -115,14 +154,40 @@ function Upload() {
           navigate('/uploads');
         }, 2000);
       } catch (processError) {
+        if (progressInterval) {
+          clearInterval(progressInterval);
+          progressInterval = null;
+        }
         console.error('CSV processing error:', processError);
-        setError(`Upload created but processing failed: ${processError.message}`);
+        
+        // Update upload status to indicate processing failed
+        const uploadId = created?._id || created?.id;
+        if (uploadId) {
+          try {
+            await apiUpdateUpload(ensured._id, uploadId, {
+              status: 'uploaded', // Keep as uploaded since processing failed
+            });
+          } catch (updateError) {
+            console.error('Failed to update upload status:', updateError);
+          }
+        }
+        
+        // Show user-friendly error message
+        let errorMessage = 'Upload created but processing failed. ';
+        if (processError.message?.includes('externally-managed-environment')) {
+          errorMessage += 'Python dependencies installation failed. Please install dependencies manually or contact support.';
+        } else {
+          errorMessage += processError.message || 'Unknown error occurred.';
+        }
+        
+        setError(errorMessage);
+        setProcessing(false);
+        setProgress(0);
+        setCurrentStage('');
         // Still navigate to uploads page even if processing fails
         setTimeout(() => {
           navigate('/uploads');
-        }, 2000);
-      } finally {
-        setProcessing(false);
+        }, 3000); // Give user time to read the error
       }
     } catch (error) {
       setError('Failed to create upload. Please try again.');
@@ -177,8 +242,19 @@ function Upload() {
               )}
               {processing && (
                 <div className="upload-processing">
-                  <p>Processing CSV with web crawling and AI analysis...</p>
-                  <p className="upload-processing-note">This may take a few minutes.</p>
+                  <div className="upload-progress-container">
+                    <div className="upload-progress-header">
+                      <p className="upload-progress-title">{currentStage || 'Processing...'}</p>
+                      <span className="upload-progress-percent">{Math.round(progress)}%</span>
+                    </div>
+                    <div className="upload-progress-bar-container">
+                      <div 
+                        className="upload-progress-bar"
+                        style={{ width: `${Math.min(progress, 100)}%` }}
+                      />
+                    </div>
+                    <p className="upload-processing-note">This may take a few minutes. Please don't close this page.</p>
+                  </div>
                 </div>
               )}
               {processingResults && (

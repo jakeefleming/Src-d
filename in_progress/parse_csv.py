@@ -337,10 +337,12 @@ def llm_summarize(
     prompt = (
         f"You are extracting structured company info.\n"
         f"Company: {company_name}\n"
-        "From the provided website text, summarize in JSON with keys: products, parent_company, management.\n"
+        "From the provided website text, summarize in JSON with keys: products, parent_company, management, industry, location.\n"
         "- products: concise description of main products/services (1-3 sentences). Don't use marketing language or adjectives. Keep it concise and to the point.\n"
         "- parent_company: name of parent if subsidiary; otherwise null or 'independent'. Do not confuse membership in a trade association or industry group with a parent company.\n"
         "- management: key leadership names and titles (comma-separated). If unknown, null.\n"
+        "- industry: primary industry or sector (e.g., 'Software', 'Healthcare', 'Manufacturing', 'Fintech'). Single word or short phrase. If unknown, null.\n"
+        "- location: primary business location, typically city and state/country (e.g., 'San Francisco, CA' or 'New York, NY'). If unknown, null.\n"
         "Respond with ONLY JSON. No prose.\n\n"
         f"Website text (may be noisy, extract best you can):\n{context[:context_chars]}"
     )
@@ -404,7 +406,7 @@ def fetch_apollo_people(domain: str) -> Optional[Dict]:
             "x-api-key": api_key,
         }
         
-        resp = requests.post(url, headers=headers, timeout=15)
+        resp = requests.post(url, headers=headers, timeout=5)  # Reduced from 15s to 5s for faster processing
         if resp.status_code == 200:
             return resp.json()
         else:
@@ -422,6 +424,8 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         "products": None,
         "parent_company": None,
         "management": None,
+        "industry": None,
+        "location": None,
         "sources": "heuristics",
         "pages_crawled": ", ".join(pages_crawled[:10]) if pages_crawled else None,
         "Apollo_Contacts": None,
@@ -451,6 +455,8 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         result["products"] = llm.get("products") or result["products"]
         result["parent_company"] = llm.get("parent_company") or result["parent_company"]
         result["management"] = llm.get("management") or result["management"]
+        result["industry"] = llm.get("industry") or result["industry"]
+        result["location"] = llm.get("location") or result["location"]
         result["sources"] = "heuristics+llm"
 
     # Parse Apollo data if available
@@ -519,12 +525,12 @@ def main():
     parser.add_argument("--limit", type=int, default=5, help="Max number of companies to process (0 = all)")
     parser.add_argument("--crawl-all", action="store_true", help="Crawl entire site (overrides depth/pages)")
     parser.add_argument("--max-pages", type=int, default=6, help="Maximum pages per site")
-    parser.add_argument("--max-depth", type=int, default=2, help="Maximum crawl depth per site")
+    parser.add_argument("--max-depth", type=int, default=1, help="Maximum crawl depth per site")
     parser.add_argument("--delay", type=float, default=0.5, help="Delay between requests in seconds")
     parser.add_argument("--render-js", action="store_true", help="Use Playwright to render JavaScript")
     parser.add_argument("--llm-model", type=str, default="gpt-4o-mini", help="OpenAI model for summarization")
-    parser.add_argument("--llm-max-tokens", type=int, default=1200, help="Max tokens for LLM response")
-    parser.add_argument("--llm-context-chars", type=int, default=20000, help="Max characters of context to send to LLM")
+    parser.add_argument("--llm-max-tokens", type=int, default=800, help="Max tokens for LLM response")
+    parser.add_argument("--llm-context-chars", type=int, default=12000, help="Max characters of context to send to LLM")
     parser.add_argument("--input", type=str, help="Input CSV file path")
     parser.add_argument("--output-dir", type=str, help="Output directory for results")
     args = parser.parse_args()
@@ -592,26 +598,32 @@ def main():
         heur = aggregate_extractions(pages_html)
         
         print(f"  Running LLM analysis...")
-        llm = llm_summarize(
-            heur.get("page_text_sample") or "",
-            company,
-            model=args.llm_model,
-            max_tokens=args.llm_max_tokens,
-            context_chars=args.llm_context_chars,
-        )
+        # Run LLM and Apollo in parallel to save time
+        import concurrent.futures
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+            llm_future = executor.submit(
+                llm_summarize,
+                heur.get("page_text_sample") or "",
+                company,
+                model=args.llm_model,
+                max_tokens=args.llm_max_tokens,
+                context_chars=args.llm_context_chars,
+            )
+            domain = extract_domain_from_url(url)
+            apollo_future = executor.submit(fetch_apollo_people, domain)
+            
+            llm = llm_future.result()
+            apollo_data = apollo_future.result()
+        
         if llm:
             print(f"  ✅ LLM analysis complete")
         else:
             print(f"  ⚠️  LLM analysis skipped (no API key or error)")
         
-        print(f"  Fetching Apollo.io people data...")
-        domain = extract_domain_from_url(url)
-        apollo_data = fetch_apollo_people(domain)
         if apollo_data:
             print(f"  ✅ Apollo data retrieved")
         else:
             print(f"  ⚠️  Apollo data skipped (no API key or error)")
-            
         results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data))
         print(f"  ✅ Completed: {company}")
 
@@ -625,7 +637,7 @@ def main():
     with open(out_csv, "w", newline="", encoding="utf-8") as cf:
         writer = csv.writer(cf)
         writer.writerow([
-            "company", "url", "products", "parent_company", "management", "sources", "pages_crawled",
+            "company", "url", "products", "parent_company", "management", "industry", "location", "sources", "pages_crawled",
             "Apollo_Contacts", "apollo_people_names"
         ])
         for rec in results:
@@ -635,6 +647,8 @@ def main():
                 rec.get("products"),
                 rec.get("parent_company"),
                 rec.get("management"),
+                rec.get("industry"),
+                rec.get("location"),
                 rec.get("sources"),
                 rec.get("pages_crawled"),
                 rec.get("Apollo_Contacts"),

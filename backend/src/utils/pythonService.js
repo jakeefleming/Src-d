@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { writeFile, unlink, mkdir, readFile } from 'fs/promises';
+import { writeFile, unlink, mkdir, readFile, access } from 'fs/promises';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -9,6 +9,110 @@ const __dirname = dirname(__filename);
 const REPO_ROOT = join(__dirname, '../../..');
 const PYTHON_SCRIPT = join(REPO_ROOT, 'in_progress/parse_csv.py');
 const TEMP_DIR = join(REPO_ROOT, 'in_progress/temp');
+const PYTHON_REQUIREMENTS = join(REPO_ROOT, 'in_progress/requirements.txt');
+const PYTHON_WORKDIR = join(REPO_ROOT, 'in_progress');
+const VENV_DIR = join(REPO_ROOT, 'in_progress/venv');
+const VENV_PYTHON = join(VENV_DIR, 'bin', 'python3');
+const VENV_PIP = join(VENV_DIR, 'bin', 'pip');
+
+let dependencyInstallPromise = null;
+
+async function ensurePythonDependencies() {
+  if (dependencyInstallPromise) {
+    return dependencyInstallPromise;
+  }
+
+  // Check if virtual environment exists and has dependencies
+  let venvExists = false;
+  try {
+    await access(VENV_PYTHON);
+    venvExists = true;
+    
+    // Check if dependencies are installed in venv
+    const checkProcess = spawn(VENV_PYTHON, [
+      '-c',
+      'import requests; import bs4; import openai; import playwright'
+    ], {
+      stdio: 'pipe',
+      env: { ...process.env },
+    });
+
+    const checkPromise = new Promise((resolve) => {
+      checkProcess.on('close', (code) => {
+        resolve(code === 0);
+      });
+      checkProcess.on('error', () => {
+        resolve(false);
+      });
+    });
+
+    const areInstalled = await checkPromise;
+    if (areInstalled) {
+      console.log('Python dependencies already installed in virtual environment');
+      return Promise.resolve();
+    }
+  } catch {
+    venvExists = false;
+  }
+
+  // Create virtual environment if it doesn't exist
+  if (!venvExists) {
+    console.log('Creating Python virtual environment...');
+    const venvProcess = spawn('python3', ['-m', 'venv', VENV_DIR], {
+      cwd: REPO_ROOT,
+      env: { ...process.env },
+    });
+
+    await new Promise((resolve, reject) => {
+      venvProcess.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`Failed to create virtual environment (exit code ${code})`));
+          return;
+        }
+        resolve();
+      });
+      venvProcess.on('error', (error) => {
+        reject(new Error(`Failed to start venv creation: ${error.message}`));
+      });
+    });
+  }
+
+  // Install dependencies in virtual environment
+  dependencyInstallPromise = new Promise((resolve, reject) => {
+    console.log('Installing Python dependencies in virtual environment...');
+    const installer = spawn(VENV_PIP, [
+      'install',
+      '-r',
+      PYTHON_REQUIREMENTS,
+    ], {
+      cwd: PYTHON_WORKDIR,
+      env: { ...process.env },
+    });
+
+    let stderr = '';
+
+    installer.stderr.on('data', (data) => {
+      stderr += data.toString();
+    });
+
+    installer.on('close', (code) => {
+      if (code !== 0) {
+        dependencyInstallPromise = null;
+        reject(new Error(`Failed to install Python dependencies (exit code ${code}): ${stderr}`));
+        return;
+      }
+      console.log('Python dependencies installed successfully in virtual environment');
+      resolve();
+    });
+
+    installer.on('error', (error) => {
+      dependencyInstallPromise = null;
+      reject(new Error(`Failed to start pip process: ${error.message}`));
+    });
+  });
+
+  return dependencyInstallPromise;
+}
 
 /**
  * Process CSV content using the Python script
@@ -22,7 +126,9 @@ export async function processCSVWithPython(csvContent, options = {}) {
     maxPages = 50, 
     maxDepth = 4, 
     delay = 0.01,
-    renderJs = true 
+    renderJs = true,
+    llmMaxTokens = 800,
+    llmContextChars = 12000,
   } = options;
   
   // Ensure temp directory exists
@@ -36,7 +142,19 @@ export async function processCSVWithPython(csvContent, options = {}) {
   try {
     // Write CSV content to temp file
     await writeFile(inputFile, csvContent, 'utf-8');
+
+    // Ensure Python dependencies are installed before running script
+    await ensurePythonDependencies();
     
+    // Determine which Python executable to use (venv vs system)
+    let pythonExecutable = 'python3';
+    try {
+      await access(VENV_PYTHON);
+      pythonExecutable = VENV_PYTHON;
+    } catch {
+      pythonExecutable = 'python3';
+    }
+
     // Execute Python script
     const results = await new Promise((resolve, reject) => {
       const args = [
@@ -45,6 +163,8 @@ export async function processCSVWithPython(csvContent, options = {}) {
         '--max-pages', maxPages.toString(),
         '--max-depth', maxDepth.toString(),
         '--delay', delay.toString(),
+        '--llm-max-tokens', llmMaxTokens.toString(),
+        '--llm-context-chars', llmContextChars.toString(),
         '--input', inputFile,
         '--output-dir', outputDir,
       ];
@@ -52,9 +172,9 @@ export async function processCSVWithPython(csvContent, options = {}) {
       if (renderJs) {
         args.push('--render-js');
       }
-      
-      const pythonProcess = spawn('python3', args, {
-        cwd: join(REPO_ROOT, 'in_progress'),
+
+      const pythonProcess = spawn(pythonExecutable, args, {
+        cwd: PYTHON_WORKDIR,
         env: { ...process.env },
       });
       

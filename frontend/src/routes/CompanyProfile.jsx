@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
@@ -31,10 +31,11 @@ function CompanyProfile() {
   const params = useParams();
   const navigate = useNavigate();
   const companySlug = (params.id || '').toLowerCase();
-  const { targets, loading, loadTargets, updateTarget, moveToPipeline } = useTargetStore();
+  const { targets, loading, loadTargets, updateTarget, moveToPipeline, deleteTarget } = useTargetStore();
   const [target, setTarget] = useState(null);
   const [contacts, setContacts] = useState([]);
   const [updating, setUpdating] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   // Load targets and find the matching one
   useEffect(() => {
@@ -43,12 +44,39 @@ function CompanyProfile() {
     });
   }, [loadTargets]);
 
-  // Find target by matching slugified name
+  // Find target by matching slugified name and load contacts from scraped data
   useEffect(() => {
     if (targets.length > 0) {
       const found = targets.find((t) => slugify(t.name) === companySlug);
       setTarget(found || null);
-      setContacts([]); // Reset contacts for now
+      
+      // Load contacts from scraped data if available
+      if (found?.scrapedData?.Apollo_Contacts) {
+        try {
+          const contactsJson = found.scrapedData.Apollo_Contacts;
+          const parsedContacts = typeof contactsJson === 'string' ? JSON.parse(contactsJson) : contactsJson;
+          if (Array.isArray(parsedContacts)) {
+            const formattedContacts = parsedContacts.map((contact, idx) => ({
+              id: `contact-${idx}`,
+              name: `${contact.first_name || ''} ${contact.last_name || contact.last_initial || ''}`.trim() || 'Unknown',
+              title: contact.title || '',
+              email: contact.email || '',
+              photo: contact.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.first_name || 'Contact')}&background=random`,
+              status: 'No Contact',
+              note: '',
+              lastOutreached: null,
+            }));
+            setContacts(formattedContacts);
+          } else {
+            setContacts([]);
+          }
+        } catch (error) {
+          console.error('Failed to parse contacts:', error);
+          setContacts([]);
+        }
+      } else {
+        setContacts([]);
+      }
     }
   }, [targets, companySlug]);
 
@@ -76,6 +104,24 @@ function CompanyProfile() {
       alert('Failed to update deal status. Please try again.');
     } finally {
       setUpdating(false);
+    }
+  };
+
+  const handleDeleteTarget = async () => {
+    if (!target) return;
+    const confirmed = confirm(`Delete ${target.name}? This removes the company from Top Targets and the pipeline.`);
+    if (!confirmed) return;
+
+    setDeleting(true);
+    try {
+      await deleteTarget(target._id || target.id);
+      await loadTargets();
+      navigate('/targets');
+    } catch (err) {
+      console.error('Failed to delete target:', err);
+      alert('Failed to delete target. Please try again.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -128,29 +174,60 @@ function CompanyProfile() {
     );
   }
 
+  // Extract data from target and scrapedData, with scrapedData taking precedence
+  const scraped = target.scrapedData || {};
   const company = {
     name: target.name,
-    industry: target.industry || 'Uncategorized',
-    size: target.headcount ? `${target.headcount} employees` : '—',
-    location: target.location || '—',
-    summary: target.description || 'No description available.',
+    industry: target.industry || scraped.industry || scraped.sector || 'Uncategorized',
+    location: target.location || scraped.location || scraped.city || '—',
+    summary: target.description || scraped.description || scraped.summary || scraped.products || 'No description available.',
+    website: target.website || scraped.website || scraped.url || '',
+    revenue: target.revenue || scraped.revenue || scraped.revenue_range || '',
+    scrapedData: target.scrapedData || null,
   };
 
   return (
     <div className="min-h-screen bg-gray-50">
       <Header />
       <main className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div className="bg-white rounded-xl shadow p-6 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
+        <div className="bg-white rounded-xl shadow p-6 mb-6 relative">
+          <button
+            onClick={handleDeleteTarget}
+            disabled={deleting}
+            className="absolute top-4 right-4 p-2 text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            aria-label="Delete target"
+            title="Delete target"
+          >
+            {deleting ? (
+              <svg className="w-5 h-5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+              </svg>
+            ) : (
+              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            )}
+          </button>
+          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 pr-12">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{company.name}</h1>
-              <p className="text-gray-600 mt-1">
-                {company.industry} • {company.size} • {company.location}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-1">
+                {company.industry && company.industry !== 'Uncategorized' && (
+                  <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
+                    {company.industry}
+                  </span>
+                )}
+                {company.location && company.location !== '—' && (
+                  <span className="px-3 py-1 bg-gray-100 text-gray-700 rounded-full text-sm font-medium">
+                    📍 {company.location}
+                  </span>
+                )}
+              </div>
               <p className="mt-3 text-gray-700">{company.summary}</p>
             </div>
-            {target.stage !== null && target.stage !== undefined ? (
-              <div className="w-full sm:w-auto">
+            <div className="w-full sm:w-auto flex flex-col gap-3">
+              {target.stage !== null && target.stage !== undefined ? (
+                <>
                 <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
                 <select
                   value={target.stage}
@@ -167,33 +244,110 @@ function CompanyProfile() {
                 {updating && (
                   <p className="text-xs text-gray-500 mt-1">Updating...</p>
                 )}
+                </>
+              ) : (
+                <>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
+                  <div className="w-full sm:w-64 rounded-lg border-gray-300 bg-gray-50 text-base px-4 py-3 font-medium text-gray-500 mb-2">
+                    Not in Pipeline
+                  </div>
+                  <Button
+                    variant="secondary"
+                    onClick={async () => {
+                      setUpdating(true);
+                      try {
+                        await moveToPipeline(target._id || target.id);
+                        await loadTargets();
+                      } catch (err) {
+                        console.error('Failed to move to pipeline:', err);
+                        alert('Failed to move target to pipeline. Please try again.');
+                      } finally {
+                        setUpdating(false);
+                      }
+                    }}
+                    disabled={updating}
+                    className="w-full sm:w-64"
+                  >
+                    {updating ? 'Moving...' : 'Move to Pipeline'}
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* Company Details Section */}
+        <div className="bg-white rounded-xl shadow p-6 mb-6">
+          <h2 className="text-lg font-semibold text-gray-900 mb-4">Company Details</h2>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="text-sm font-medium text-gray-600">Industry</label>
+              <p className="mt-1 text-gray-900">{company.industry && company.industry !== 'Uncategorized' ? company.industry : 'Not specified'}</p>
+            </div>
+            <div>
+              <label className="text-sm font-medium text-gray-600">Location</label>
+              <p className="mt-1 text-gray-900">{company.location && company.location !== '—' ? company.location : 'Not specified'}</p>
+            </div>
+            {company.website && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Website</label>
+                <p className="mt-1">
+                  <a 
+                    href={company.website.startsWith('http') ? company.website : `https://${company.website}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-blue-600 hover:underline"
+                  >
+                    {company.website}
+                  </a>
+                </p>
               </div>
-            ) : (
-              <div className="w-full sm:w-auto">
-                <label className="block text-sm font-medium text-gray-700 mb-2">Deal Status</label>
-                <div className="w-full sm:w-64 rounded-lg border-gray-300 bg-gray-50 text-base px-4 py-3 font-medium text-gray-500 mb-2">
-                  Not in Pipeline
-                </div>
-                <Button
-                  variant="secondary"
-                  onClick={async () => {
-                    setUpdating(true);
-                    try {
-                      await moveToPipeline(target._id || target.id);
-                      await loadTargets();
-                    } catch (err) {
-                      console.error('Failed to move to pipeline:', err);
-                      alert('Failed to move target to pipeline. Please try again.');
-                    } finally {
-                      setUpdating(false);
-                    }
-                  }}
-                  disabled={updating}
-                  className="w-full sm:w-64"
-                >
-                  {updating ? 'Moving...' : 'Move to Pipeline'}
-                </Button>
+            )}
+            {company.revenue && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Revenue</label>
+                <p className="mt-1 text-gray-900">{company.revenue}</p>
               </div>
+            )}
+            {company.scrapedData && (
+              <>
+                {company.scrapedData.parent_company && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-600">Parent Company</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.parent_company}</p>
+                  </div>
+                )}
+                {company.scrapedData.management && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Management</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.management}</p>
+                  </div>
+                )}
+                {company.scrapedData.founded && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-600">Founded</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.founded}</p>
+                  </div>
+                )}
+                {company.scrapedData.funding && (
+                  <div>
+                    <label className="text-sm font-medium text-gray-600">Funding</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.funding}</p>
+                  </div>
+                )}
+                {company.scrapedData.technologies && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Technologies</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.technologies}</p>
+                  </div>
+                )}
+                {company.scrapedData.key_people && (
+                  <div className="md:col-span-2">
+                    <label className="text-sm font-medium text-gray-600">Key People</label>
+                    <p className="mt-1 text-gray-900">{company.scrapedData.key_people}</p>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>

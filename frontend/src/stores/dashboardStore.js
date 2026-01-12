@@ -112,14 +112,15 @@ export const useDashboardStore = create((set, get) => ({
     set({ loading: true, error: null });
     try {
       const data = await apiGetDashboardSnapshot(name || state.name || 'default');
+      // Always use the values from the API response, even if they're 0
       set({
         snapshot: data,
         loading: false,
         error: null,
-        activeDeals: data.activeDeals ?? state.activeDeals,
-        companiesReviewed: data.companiesReviewed ?? state.companiesReviewed,
-        matchesFound: data.matchesFound ?? state.matchesFound,
-        pipelineStages: Array.isArray(data.pipelineStages) ? data.pipelineStages : state.pipelineStages,
+        activeDeals: typeof data.activeDeals === 'number' ? data.activeDeals : 0,
+        companiesReviewed: typeof data.companiesReviewed === 'number' ? data.companiesReviewed : 0,
+        matchesFound: typeof data.matchesFound === 'number' ? data.matchesFound : 0,
+        pipelineStages: Array.isArray(data.pipelineStages) ? data.pipelineStages : [],
         metadata: data.metadata ?? state.metadata,
       });
       return data;
