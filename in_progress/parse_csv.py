@@ -352,7 +352,7 @@ def llm_summarize(
                 {"role": "system", "content": "You extract structured facts from noisy web text."},
                 {"role": "user", "content": prompt},
             ],
-            temperature=0.2,
+            temperature=0.1,
             max_tokens=max_tokens,
             # Ask the model to return strict JSON if supported
             response_format={"type": "json_object"},
