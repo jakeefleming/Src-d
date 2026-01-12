@@ -9,7 +9,7 @@ const STAGES = [
   { id: 'engaged', label: 'Engaged', color: 'bg-emerald-50 border-emerald-200', accent: 'bg-emerald-100 text-emerald-800' },
   { id: 'diligence', label: 'Diligence', color: 'bg-amber-50 border-amber-200', accent: 'bg-amber-100 text-amber-800' },
   { id: 'ioi', label: 'IOI', color: 'bg-violet-50 border-violet-200', accent: 'bg-violet-100 text-violet-800' },
-  { id: 'loi', label: 'LOI', color: 'bg-rose-50 border-rose-200', accent: 'bg-rose-100 text-rose-800' },
+  // { id: 'loi', label: 'LOI', color: 'bg-rose-50 border-rose-200', accent: 'bg-rose-100 text-rose-800' },
 ];
 
 function slugify(name) {

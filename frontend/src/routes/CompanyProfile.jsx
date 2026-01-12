@@ -9,7 +9,7 @@ const STAGES = [
   { label: 'Engaged', value: 'engaged' },
   { label: 'Diligence', value: 'diligence' },
   { label: 'IOI', value: 'ioi' },
-  { label: 'LOI', value: 'loi' },
+  // { label: 'LOI', value: 'loi' },
 ];
 const CONTACT_STATUS = ['No Contact', 'Reached Out', 'In Contact'];
 const STATUS_COLORS = {

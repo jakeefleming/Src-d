@@ -28,7 +28,7 @@ export async function authenticate(req, res, next) {
       return res.status(401).json({ message: 'Invalid token' });
     }
     if (error.name === 'TokenExpiredError') {
-      return res.status(401).json({ message: 'Token expired' });
+      return res.status(401).json({ message: 'Log out and log in again please' });
     }
     next(error);
   }
