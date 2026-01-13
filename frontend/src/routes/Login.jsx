@@ -22,7 +22,7 @@ function Login() {
     try {
       await login(formData);
       navigate('/');
-    } catch (err) {
+    } catch {
       // Error is handled by store
     }
   };
@@ -70,10 +70,15 @@ function Login() {
             />
           </div>
 
-          <div className="auth-actions">
+          <div className="auth-actions space-y-3">
             <Button type="submit" disabled={loading} className="w-full">
               {loading ? 'Logging in...' : 'Log In'}
             </Button>
+            <div className="text-center">
+              <Link to="/forgot-password" className="auth-link">
+                Forgot your password?
+              </Link>
+            </div>
           </div>
 
           <div className="auth-footer">

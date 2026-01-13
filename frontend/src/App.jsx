@@ -14,6 +14,8 @@ import AddAsset from './routes/AddAsset';
 import EditAsset from './routes/EditAsset';
 import CompanyProfile from './routes/CompanyProfile';
 import UploadResults from './routes/UploadResults';
+import ForgotPassword from './routes/ForgotPassword';
+import ResetPassword from './routes/ResetPassword';
 
 function App() {
   return (
@@ -22,6 +24,8 @@ function App() {
         <Route path="/landing" element={<Landing />} />
         <Route path="/signup" element={<Signup />} />
         <Route path="/login" element={<Login />} />
+        <Route path="/forgot-password" element={<ForgotPassword />} />
+        <Route path="/reset-password" element={<ResetPassword />} />
         <Route
           path="/"
           element={
