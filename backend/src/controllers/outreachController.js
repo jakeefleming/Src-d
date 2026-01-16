@@ -77,33 +77,102 @@ function normalizeContact(contact = {}) {
   };
 }
 
-function buildUserPrompt({ profile, company, contact, whyInterested, tone }) {
+function normalizePreferences(preferences = {}) {
+  return {
+    tone: safeString(preferences.tone || 'professional'),
+    length: safeString(preferences.length || 'standard'),
+    formality: safeString(preferences.formality || 'semi-formal'),
+    customInstructions: safeString(preferences.customInstructions || ''),
+    customPrompt: preferences.customPrompt ? safeString(preferences.customPrompt) : null,
+  };
+}
+
+function getToneDescription(tone) {
+  const toneMap = {
+    professional: 'Professional and business-appropriate',
+    friendly: 'Warm and approachable while remaining professional',
+    direct: 'Concise and straightforward',
+    consultative: 'Advisory and partnership-focused',
+  };
+  return toneMap[tone] || toneMap.professional;
+}
+
+function getLengthRange(length) {
+  const lengthMap = {
+    concise: '80-120',
+    standard: '120-180',
+    detailed: '180-250',
+  };
+  return lengthMap[length] || lengthMap.standard;
+}
+
+function getFormalityDescription(formality) {
+  const formalityMap = {
+    formal: 'formal, traditional business communication',
+    'semi-formal': 'professional but conversational',
+    casual: 'relaxed and personable',
+  };
+  return formalityMap[formality] || formalityMap['semi-formal'];
+}
+
+function buildUserPrompt({ profile, company, contact, whyInterested, preferences }) {
+  const { tone, length, formality, customInstructions, customPrompt } = preferences;
+  
   const payload = {
     firmProfile: profile,
     targetCompany: company,
     targetContact: contact,
     whyInterested: safeString(whyInterested),
-    tonePreference: safeString(tone || profile.tonePreference || ''),
   };
 
-  return [
-    'Generate a concise, personalized outreach email for a PE firm.',
+  // If user provided a custom prompt, use it with the data appended
+  if (customPrompt) {
+    return [
+      customPrompt,
+      '',
+      '- CRITICAL SIGN-OFF RULE: The email body must end with a blank line, then "Best regards," on its own line, then a line break (\\n), then the firmName on the next line. Both lines must be fully left-aligned with no indentation or extra spaces before the firmName. Do NOT add senderName, senderTitle, or any other text. Do NOT repeat "Best regards" or the firm name anywhere else.',
+      '',
+      'Return ONLY valid JSON with exactly two keys: subject (string) and body (string). Do not include code fences or extra text.',
+      '',
+      'Use this structured data:',
+      JSON.stringify(payload, null, 2),
+    ].join('\n');
+  }
+
+  // Build the prompt with user preferences
+  const toneDesc = getToneDescription(tone);
+  const lengthRange = getLengthRange(length);
+  const formalityDesc = getFormalityDescription(formality);
+
+  const promptLines = [
+    `Generate a ${toneDesc.toLowerCase()}, personalized outreach email for a PE firm.`,
     'You must only use provided facts; if a field is empty, keep wording generic.',
+    '',
     'Email requirements:',
     '- Subject <= 10 words, no emojis.',
-    '- Body 120-180 words, plain text (no markdown).',
+    `- Body ${lengthRange} words, plain text (no markdown).`,
+    `- Tone: ${toneDesc}, ${formalityDesc}.`,
     '- Reference 1-2 specific company details from summary/highlights.',
     '- Explain who we are and investment focus in 1-2 sentences.',
     '- Clear CTA: propose a short call and either suggest 2 time windows or ask for availability.',
     '- Avoid salesy language/buzzwords.',
     '- If contactFirstName missing, start with "Hi there,".',
     '- CRITICAL SIGN-OFF RULE: The email body must end with a blank line, then "Best regards," on its own line, then a line break (\\n), then the firmName on the next line. Both lines must be fully left-aligned with no indentation or extra spaces before the firmName. Do NOT add senderName, senderTitle, or any other text. Do NOT repeat "Best regards" or the firm name anywhere else. Example: "...looking forward to connecting.\\n\\nBest regards,\\nAcme Capital" (both lines left-aligned, no spaces before company name).',
-    '',
-    'Return ONLY valid JSON with exactly two keys: subject (string) and body (string). Do not include code fences or extra text.',
-    '',
-    'Use this structured data:',
-    JSON.stringify(payload, null, 2),
-  ].join('\n');
+  ];
+
+  // Add custom instructions if provided
+  if (customInstructions) {
+    promptLines.push('');
+    promptLines.push(`Additional instructions from sender: ${customInstructions}`);
+  }
+
+  promptLines.push('');
+  promptLines.push('Return ONLY valid JSON with exactly two keys: subject (string) and body (string). Do not include code fences or extra text.');
+  promptLines.push('');
+  promptLines.push('Use this structured data:');
+  promptLines.push(JSON.stringify(payload, null, 2));
+
+  return promptLines.join('\n');
 }
 
 function parseModelResponse(content) {
@@ -142,7 +211,7 @@ export async function generateOutreachEmail(req, res, next) {
     const company = normalizeCompany(body.company);
     const contact = normalizeContact(body.contact);
     const whyInterested = body.whyInterested || '';
-    const tone = body.tone || profile.tonePreference || '';
+    const preferences = normalizePreferences(body.preferences);
 
     const systemMessage = {
       role: 'system',
@@ -152,7 +221,7 @@ export async function generateOutreachEmail(req, res, next) {
 
     const userMessage = {
       role: 'user',
-      content: buildUserPrompt({ profile, company, contact, whyInterested, tone }),
+      content: buildUserPrompt({ profile, company, contact, whyInterested, preferences }),
     };
 
     const messages = [systemMessage, userMessage];

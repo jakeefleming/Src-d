@@ -9,6 +9,32 @@ function formatRange(min, max) {
   return min ? `From ${min}` : `Up to ${max}`;
 }
 
+const TONE_OPTIONS = [
+  { value: 'professional', label: 'Professional', description: 'Formal and business-appropriate' },
+  { value: 'friendly', label: 'Friendly', description: 'Warm and approachable while staying professional' },
+  { value: 'direct', label: 'Direct', description: 'Concise and to the point' },
+  { value: 'consultative', label: 'Consultative', description: 'Advisory and partnership-focused' },
+];
+
+const LENGTH_OPTIONS = [
+  { value: 'concise', label: 'Concise', description: '80-120 words' },
+  { value: 'standard', label: 'Standard', description: '120-180 words' },
+  { value: 'detailed', label: 'Detailed', description: '180-250 words' },
+];
+
+const FORMALITY_OPTIONS = [
+  { value: 'formal', label: 'Formal', description: 'Traditional business communication' },
+  { value: 'semi-formal', label: 'Semi-formal', description: 'Professional but conversational' },
+  { value: 'casual', label: 'Casual', description: 'Relaxed and personable' },
+];
+
+const DEFAULT_PREFERENCES = {
+  tone: 'professional',
+  length: 'standard',
+  formality: 'semi-formal',
+  customInstructions: '',
+};
+
 export default function ReachOutModal({
   open,
   onClose,
@@ -18,7 +44,11 @@ export default function ReachOutModal({
   whyInterested = '',
 }) {
   const { ensureUser } = useUserStore();
+  const [step, setStep] = useState('customize'); // 'customize' | 'result'
   const [selectedContactId, setSelectedContactId] = useState(defaultContactId);
+  const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [loading, setLoading] = useState(false);
@@ -30,6 +60,27 @@ export default function ReachOutModal({
     return match || contacts[0] || null;
   }, [contacts, selectedContactId]);
 
+  // Generate the default prompt based on current settings for display in advanced mode
+  const generatedPromptPreview = useMemo(() => {
+    const toneLabel = TONE_OPTIONS.find(t => t.value === preferences.tone)?.label || 'Professional';
+    const lengthLabel = LENGTH_OPTIONS.find(l => l.value === preferences.length)?.description || '120-180 words';
+    const formalityLabel = FORMALITY_OPTIONS.find(f => f.value === preferences.formality)?.label || 'Semi-formal';
+    
+    return `Generate a ${toneLabel.toLowerCase()}, personalized outreach email for a PE firm.
+You must only use provided facts; if a field is empty, keep wording generic.
+
+Email requirements:
+- Subject: 10 words or less, no emojis
+- Body: ${lengthLabel}, plain text (no markdown)
+- Tone: ${toneLabel} and ${formalityLabel.toLowerCase()}
+- Reference 1-2 specific company details from summary/highlights
+- Explain who we are and investment focus in 1-2 sentences
+- Clear CTA: propose a short call and either suggest 2 time windows or ask for availability
+- Avoid salesy language/buzzwords
+- If contact name is missing, start with "Hi there,"
+${preferences.customInstructions ? `\nAdditional instructions: ${preferences.customInstructions}` : ''}`;
+  }, [preferences]);
+
   useEffect(() => {
     if (open) {
       setSelectedContactId(defaultContactId || contacts[0]?.id || '');
@@ -37,12 +88,12 @@ export default function ReachOutModal({
       setLastCopied('');
       setSubject('');
       setBody('');
-      if (contacts.length > 0) {
-        handleGenerate(defaultContactId || contacts[0]?.id);
-      }
+      setStep('customize');
+      setPreferences(DEFAULT_PREFERENCES);
+      setShowAdvanced(false);
+      setCustomPrompt('');
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, defaultContactId, contacts]);
 
   async function handleGenerate(contactId = selectedContactId) {
     if (!open) return;
@@ -85,11 +136,20 @@ export default function ReachOutModal({
           linkedinUrl: contact.linkedinUrl || '',
         },
         whyInterested: contact.note || whyInterested || '',
+        // Include customization preferences
+        preferences: {
+          tone: preferences.tone,
+          length: preferences.length,
+          formality: preferences.formality,
+          customInstructions: preferences.customInstructions,
+          customPrompt: showAdvanced && customPrompt.trim() ? customPrompt.trim() : null,
+        },
       };
 
       const result = await apiGenerateOutreach(payload);
       setSubject(result.subject || '');
       setBody(result.body || '');
+      setStep('result');
     } catch (err) {
       console.error('Failed to generate outreach email:', err);
       setError(err.message || 'Failed to generate email. Please try again.');
@@ -109,6 +169,10 @@ export default function ReachOutModal({
     }
   }
 
+  function updatePreference(key, value) {
+    setPreferences(prev => ({ ...prev, [key]: value }));
+  }
+
   if (!open) return null;
 
   return (
@@ -116,9 +180,13 @@ export default function ReachOutModal({
       <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl mt-10 p-8 relative">
         <div className="flex items-start justify-between gap-4 mb-6">
           <div>
-            <h3 className="text-2xl font-semibold text-gray-900">Auto-generate outreach email</h3>
+            <h3 className="text-2xl font-semibold text-gray-900">
+              {step === 'customize' ? 'Customize your outreach' : 'Review your email'}
+            </h3>
             <p className="text-base text-gray-500 mt-1">
-              We will draft a concise, personalized note using your profile and this contact.
+              {step === 'customize'
+                ? 'Adjust the style and tone, or use defaults for a professional email.'
+                : 'Review and edit the generated email before sending.'}
             </p>
           </div>
           <button
@@ -130,61 +198,216 @@ export default function ReachOutModal({
           </button>
         </div>
 
-        <div className="flex flex-col gap-6">
-          {contacts.length > 1 && (
+        {step === 'customize' && (
+          <div className="flex flex-col gap-6">
+            {/* Contact Selection */}
+            {contacts.length > 1 && (
+              <div>
+                <label className="block text-base font-medium text-gray-700 mb-2">
+                  Contact
+                </label>
+                <select
+                  value={selectedContact?.id || ''}
+                  onChange={(e) => setSelectedContactId(e.target.value)}
+                  className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                >
+                  {contacts.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} {c.title ? `• ${c.title}` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {/* Tone Selection */}
+            <div>
+              <label className="block text-base font-medium text-gray-700 mb-3">
+                Tone
+              </label>
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                {TONE_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => updatePreference('tone', option.value)}
+                    className={`p-4 rounded-xl border-2 text-left transition-all ${
+                      preferences.tone === option.value
+                        ? 'border-blue-600 bg-blue-50'
+                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                    }`}
+                  >
+                    <div className={`font-medium ${preferences.tone === option.value ? 'text-blue-700' : 'text-gray-900'}`}>
+                      {option.label}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1">{option.description}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Length Selection */}
+            <div>
+              <label className="block text-base font-medium text-gray-700 mb-3">
+                Length
+              </label>
+              <div className="grid grid-cols-3 gap-3">
+                {LENGTH_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => updatePreference('length', option.value)}
+                    className={`p-4 rounded-xl border-2 text-left transition-all ${
+                      preferences.length === option.value
+                        ? 'border-blue-600 bg-blue-50'
+                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                    }`}
+                  >
+                    <div className={`font-medium ${preferences.length === option.value ? 'text-blue-700' : 'text-gray-900'}`}>
+                      {option.label}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1">{option.description}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Formality Selection */}
+            <div>
+              <label className="block text-base font-medium text-gray-700 mb-3">
+                Formality
+              </label>
+              <div className="grid grid-cols-3 gap-3">
+                {FORMALITY_OPTIONS.map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => updatePreference('formality', option.value)}
+                    className={`p-4 rounded-xl border-2 text-left transition-all ${
+                      preferences.formality === option.value
+                        ? 'border-blue-600 bg-blue-50'
+                        : 'border-gray-200 hover:border-gray-300 bg-white'
+                    }`}
+                  >
+                    <div className={`font-medium ${preferences.formality === option.value ? 'text-blue-700' : 'text-gray-900'}`}>
+                      {option.label}
+                    </div>
+                    <div className="text-xs text-gray-500 mt-1">{option.description}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Additional Instructions */}
             <div>
               <label className="block text-base font-medium text-gray-700 mb-2">
-                Contact
+                Additional Instructions <span className="text-gray-400 font-normal">(optional)</span>
               </label>
-              <select
-                value={selectedContact?.id || ''}
-                onChange={(e) => {
-                  const id = e.target.value;
-                  setSelectedContactId(id);
-                  handleGenerate(id);
-                }}
+              <textarea
+                value={preferences.customInstructions}
+                onChange={(e) => updatePreference('customInstructions', e.target.value)}
+                placeholder="E.g., 'Mention our recent acquisition of XYZ' or 'Focus on their sustainability initiatives'"
+                rows={3}
                 className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+              />
+            </div>
+
+            {/* Advanced: Custom Prompt */}
+            <div className="border-t border-gray-200 pt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdvanced(!showAdvanced);
+                  if (!showAdvanced && !customPrompt) {
+                    setCustomPrompt(generatedPromptPreview);
+                  }
+                }}
+                className="flex items-center gap-2 text-sm font-medium text-gray-600 hover:text-gray-900 transition"
               >
-                {contacts.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} {c.title ? `• ${c.title}` : ''}
-                  </option>
-                ))}
-              </select>
+                <svg
+                  className={`w-4 h-4 transition-transform ${showAdvanced ? 'rotate-90' : ''}`}
+                  fill="none"
+                  stroke="currentColor"
+                  viewBox="0 0 24 24"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+                </svg>
+                Advanced: Edit full prompt
+              </button>
+              
+              {showAdvanced && (
+                <div className="mt-4">
+                  <div className="flex items-center justify-between mb-2">
+                    <label className="block text-sm font-medium text-gray-700">
+                      Custom Prompt
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setCustomPrompt(generatedPromptPreview)}
+                      className="text-xs text-blue-600 hover:text-blue-700"
+                    >
+                      Reset to default
+                    </button>
+                  </div>
+                  <textarea
+                    value={customPrompt}
+                    onChange={(e) => setCustomPrompt(e.target.value)}
+                    rows={10}
+                    className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-sm font-mono bg-gray-50"
+                    placeholder="Enter your custom prompt..."
+                  />
+                  <p className="text-xs text-gray-500 mt-2">
+                    This prompt will be sent to the AI. Company and contact details will be automatically appended.
+                  </p>
+                </div>
+              )}
             </div>
-          )}
 
-          <div className="flex items-center gap-3">
-            <Button
-              onClick={() => handleGenerate(selectedContact?.id)}
-              disabled={loading || contacts.length === 0}
-            >
-              {loading ? 'Generating...' : 'Generate'}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => handleGenerate(selectedContact?.id)}
-              disabled={loading || contacts.length === 0}
-            >
-              Regenerate
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={handleCopy}
-              disabled={!subject && !body}
-            >
-              Copy to clipboard
-            </Button>
-            {lastCopied && <span className="text-base text-green-600">{lastCopied}</span>}
+            {/* Error Message */}
+            {error && (
+              <div className="text-base text-red-600 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
+                {error}
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button
+                onClick={() => handleGenerate(selectedContact?.id)}
+                disabled={loading || contacts.length === 0}
+              >
+                {loading ? (
+                  <span className="flex items-center gap-2">
+                    <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                    </svg>
+                    Generating...
+                  </span>
+                ) : (
+                  'Generate Email'
+                )}
+              </Button>
+            </div>
           </div>
+        )}
 
-          {error && (
-            <div className="text-base text-red-600 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
-              {error}
-            </div>
-          )}
+        {step === 'result' && (
+          <div className="flex flex-col gap-6">
+            {/* Contact Info Banner */}
+            {selectedContact && (
+              <div className="flex items-center gap-3 bg-gray-50 rounded-lg p-3">
+                <div className="text-sm text-gray-600">
+                  <span className="font-medium text-gray-900">{selectedContact.name}</span>
+                  {selectedContact.title && <span> • {selectedContact.title}</span>}
+                </div>
+              </div>
+            )}
 
-          <div className="grid grid-cols-1 gap-6">
+            {/* Subject */}
             <div>
               <label className="block text-lg font-medium text-gray-700 mb-2">Subject</label>
               <input
@@ -196,6 +419,7 @@ export default function ReachOutModal({
               />
             </div>
 
+            {/* Body */}
             <div>
               <label className="block text-lg font-medium text-gray-700 mb-2">Body</label>
               <textarea
@@ -206,9 +430,46 @@ export default function ReachOutModal({
                 placeholder="Email body"
               />
             </div>
-          </div>
-        </div>
 
+            {/* Error Message */}
+            {error && (
+              <div className="text-base text-red-600 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
+                {error}
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+              <div className="flex items-center gap-3">
+                <Button variant="secondary" onClick={() => setStep('customize')}>
+                  ← Back to customize
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => handleGenerate(selectedContact?.id)}
+                  disabled={loading}
+                >
+                  {loading ? 'Regenerating...' : 'Regenerate'}
+                </Button>
+              </div>
+              <div className="flex items-center gap-3">
+                {lastCopied && <span className="text-base text-green-600">{lastCopied}</span>}
+                <Button
+                  variant="secondary"
+                  onClick={handleCopy}
+                  disabled={!subject && !body}
+                >
+                  Copy to clipboard
+                </Button>
+                <Button onClick={onClose}>
+                  Done
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Loading Overlay */}
         {loading && (
           <div className="absolute inset-0 bg-white/60 flex items-center justify-center rounded-2xl">
             <div className="flex items-center gap-2 text-gray-700">
@@ -227,7 +488,7 @@ export default function ReachOutModal({
                   d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z"
                 />
               </svg>
-              <span>Generating...</span>
+              <span>Generating your personalized email...</span>
             </div>
           </div>
         )}
