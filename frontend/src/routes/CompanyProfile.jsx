@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
+import ReachOutModal from '../components/ReachOutModal';
 import { useTargetStore } from '../stores/targetStore';
 
 const STAGES = [
@@ -36,6 +37,8 @@ function CompanyProfile() {
   const [contacts, setContacts] = useState([]);
   const [updating, setUpdating] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [isReachOutOpen, setIsReachOutOpen] = useState(false);
+  const [activeContactId, setActiveContactId] = useState('');
 
   // Load targets and find the matching one
   useEffect(() => {
@@ -58,14 +61,18 @@ function CompanyProfile() {
           if (Array.isArray(parsedContacts)) {
             const formattedContacts = parsedContacts.map((contact, idx) => ({
               id: `contact-${idx}`,
+              firstName: contact.first_name || '',
+              lastName: contact.last_name || contact.last_initial || '',
               name: `${contact.first_name || ''} ${contact.last_name || contact.last_initial || ''}`.trim() || 'Unknown',
               title: contact.title || '',
               email: contact.email || '',
+              linkedinUrl: contact.linkedin_url || '',
               photo: contact.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.first_name || 'Contact')}&background=random`,
               status: 'No Contact',
               note: '',
               lastOutreached: null,
             }));
+            setActiveContactId(formattedContacts[0]?.id || '');
             setContacts(formattedContacts);
           } else {
             setContacts([]);
@@ -174,8 +181,23 @@ function CompanyProfile() {
     );
   }
 
+  function openReachOut(contactId) {
+    const id = contactId || contacts[0]?.id || '';
+    setActiveContactId(id);
+    setIsReachOutOpen(true);
+  }
+
+  function closeReachOut() {
+    setIsReachOutOpen(false);
+  }
+
   // Extract data from target and scrapedData, with scrapedData taking precedence
   const scraped = target.scrapedData || {};
+  const keyHighlights = Array.isArray(scraped.key_highlights)
+    ? scraped.key_highlights
+    : Array.isArray(scraped.highlights)
+      ? scraped.highlights
+      : [];
   const company = {
     name: target.name,
     industry: target.industry || scraped.industry || scraped.sector || 'Uncategorized',
@@ -183,8 +205,11 @@ function CompanyProfile() {
     summary: target.description || scraped.description || scraped.summary || scraped.products || 'No description available.',
     website: target.website || scraped.website || scraped.url || '',
     revenue: target.revenue || scraped.revenue || scraped.revenue_range || '',
+    headcount: target.headcount || scraped.headcount || scraped.employees || '',
+    keyHighlights,
     scrapedData: target.scrapedData || null,
   };
+  const activeContact = contacts.find((c) => c.id === activeContactId) || contacts[0] || null;
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -353,7 +378,17 @@ function CompanyProfile() {
         </div>
 
         <div className="bg-white rounded-xl shadow p-6">
-          <h2 className="text-lg font-semibold text-gray-900 mb-4">Outreach</h2>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h2 className="text-lg font-semibold text-gray-900">Outreach</h2>
+            {contacts.length > 0 && (
+              <Button
+                variant="secondary"
+                onClick={() => openReachOut(activeContact?.id)}
+              >
+                Reach Out
+              </Button>
+            )}
+          </div>
           {contacts.length === 0 ? (
             <p className="text-gray-500">No contacts yet.</p>
           ) : (
@@ -387,6 +422,7 @@ function CompanyProfile() {
                       <Button
                         variant="secondary"
                         className="!px-3 !py-1 !text-xs"
+                        onClick={() => openReachOut(c.id)}
                       >
                         {c.status === 'No Contact' ? 'Reach Out' : 'Follow Up'}
                       </Button>
@@ -421,6 +457,14 @@ function CompanyProfile() {
           </Button>
         </div>
       </main>
+      <ReachOutModal
+        open={isReachOutOpen}
+        onClose={closeReachOut}
+        company={company}
+        contacts={contacts}
+        defaultContactId={activeContact?.id || ''}
+        whyInterested={activeContact?.note || ''}
+      />
     </div>
   );
 }
