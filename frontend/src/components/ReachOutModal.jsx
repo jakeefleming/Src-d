@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Button from './Button';
-import { apiGenerateOutreach } from '../lib/outreach.js';
+import { apiGenerateOutreach, apiMarkOutreachSent } from '../lib/outreach.js';
 import { useUserStore } from '../stores/userStore.js';
 
 function formatRange(min, max) {
@@ -42,6 +42,8 @@ export default function ReachOutModal({
   contacts = [],
   defaultContactId = '',
   whyInterested = '',
+  companyId = null,
+  onOutreachSent = null,
 }) {
   const { ensureUser } = useUserStore();
   const [step, setStep] = useState('customize'); // 'customize' | 'result'
@@ -54,6 +56,10 @@ export default function ReachOutModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [lastCopied, setLastCopied] = useState('');
+  const [showMarkSentDialog, setShowMarkSentDialog] = useState(false);
+  const [markingSent, setMarkingSent] = useState(false);
+  const [sentAt, setSentAt] = useState('');
+  const [successMessage, setSuccessMessage] = useState('');
 
   const selectedContact = useMemo(() => {
     const match = contacts.find((c) => c.id === selectedContactId);
@@ -92,6 +98,15 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
       setPreferences(DEFAULT_PREFERENCES);
       setShowAdvanced(false);
       setCustomPrompt('');
+      setShowMarkSentDialog(false);
+      setSuccessMessage('');
+      const now = new Date();
+      const year = now.getFullYear();
+      const month = String(now.getMonth() + 1).padStart(2, '0');
+      const day = String(now.getDate()).padStart(2, '0');
+      const hours = String(now.getHours()).padStart(2, '0');
+      const minutes = String(now.getMinutes()).padStart(2, '0');
+      setSentAt(`${year}-${month}-${day}T${hours}:${minutes}`);
     }
   }, [open, defaultContactId, contacts]);
 
@@ -171,6 +186,66 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
 
   function updatePreference(key, value) {
     setPreferences(prev => ({ ...prev, [key]: value }));
+  }
+
+  function handleOpenMarkSentDialog() {
+    if (!subject && !body) {
+      setError('Please generate or enter email content before marking as sent.');
+      return;
+    }
+    setError('');
+    setShowMarkSentDialog(true);
+  }
+
+  async function handleMarkSent() {
+    if (!companyId || !selectedContact?.id) {
+      setError('Company ID or contact ID is missing.');
+      return;
+    }
+
+    if (!sentAt) {
+      setError('Please select a sent date and time.');
+      return;
+    }
+
+    const sentDate = new Date(sentAt);
+    const now = new Date();
+    const diffMinutes = (sentDate - now) / (1000 * 60);
+    if (diffMinutes > 5) {
+      const confirmFuture = confirm(
+        `The selected time is ${Math.round(diffMinutes)} minutes in the future. Continue anyway?`
+      );
+      if (!confirmFuture) return;
+    }
+
+    setMarkingSent(true);
+    setError('');
+    try {
+      await apiMarkOutreachSent({
+        companyId,
+        contactId: selectedContact.id,
+        sentAt: sentDate.toISOString(),
+        subject,
+        body,
+      });
+
+      setSuccessMessage('Outreach marked as sent.');
+      setShowMarkSentDialog(false);
+      
+      // Call callback to refresh outreach data
+      if (onOutreachSent) {
+        await onOutreachSent();
+      }
+      
+      setTimeout(() => {
+        onClose();
+      }, 1500);
+    } catch (err) {
+      console.error('Failed to mark as sent:', err);
+      setError(err.message || 'Failed to mark outreach as sent. Please try again.');
+    } finally {
+      setMarkingSent(false);
+    }
   }
 
   if (!open) return null;
@@ -438,6 +513,49 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
               </div>
             )}
 
+            {/* Success Message */}
+            {successMessage && (
+              <div className="text-base text-green-600 bg-green-50 border border-green-100 rounded-lg px-4 py-3">
+                {successMessage}
+              </div>
+            )}
+
+            {/* Mark as Sent Dialog */}
+            {showMarkSentDialog && (
+              <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
+                <div className="mb-4">
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Sent at <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="datetime-local"
+                    value={sentAt}
+                    onChange={(e) => setSentAt(e.target.value)}
+                    className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-2 text-base"
+                    required
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    This updates your outreach timeline and follow-up reminders.
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Button
+                    variant="secondary"
+                    onClick={() => setShowMarkSentDialog(false)}
+                    disabled={markingSent}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    onClick={handleMarkSent}
+                    disabled={markingSent || !sentAt}
+                  >
+                    {markingSent ? 'Saving...' : 'Save'}
+                  </Button>
+                </div>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="flex items-center justify-between pt-4 border-t border-gray-200">
               <div className="flex items-center gap-3">
@@ -461,7 +579,16 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                 >
                   Copy to clipboard
                 </Button>
-                <Button onClick={onClose}>
+                {companyId && (
+                  <Button
+                    variant="secondary"
+                    onClick={handleOpenMarkSentDialog}
+                    disabled={!subject && !body || markingSent || showMarkSentDialog}
+                  >
+                    Mark as Sent
+                  </Button>
+                )}
+                <Button onClick={onClose} disabled={markingSent}>
                   Done
                 </Button>
               </div>
