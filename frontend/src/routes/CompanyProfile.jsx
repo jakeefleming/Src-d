@@ -59,19 +59,24 @@ function CompanyProfile() {
           const contactsJson = found.scrapedData.Apollo_Contacts;
           const parsedContacts = typeof contactsJson === 'string' ? JSON.parse(contactsJson) : contactsJson;
           if (Array.isArray(parsedContacts)) {
-            const formattedContacts = parsedContacts.map((contact, idx) => ({
-              id: `contact-${idx}`,
-              firstName: contact.first_name || '',
-              lastName: contact.last_name || contact.last_initial || '',
-              name: `${contact.first_name || ''} ${contact.last_name || contact.last_initial || ''}`.trim() || 'Unknown',
-              title: contact.title || '',
-              email: contact.email || '',
-              linkedinUrl: contact.linkedin_url || '',
-              photo: contact.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(contact.first_name || 'Contact')}&background=random`,
-              status: 'No Contact',
-              note: '',
-              lastOutreached: null,
-            }));
+            const formattedContacts = parsedContacts.map((contact, idx) => {
+              const firstName = contact.first_name || '';
+              const lastName = contact.last_name || contact.last_initial || '';
+              const avatarName = `${firstName} ${lastName}`.trim() || 'Contact';
+              return {
+                id: `contact-${idx}`,
+                firstName,
+                lastName,
+                name: `${firstName} ${lastName}`.trim() || 'Unknown',
+                title: contact.title || '',
+                email: contact.email || '',
+                linkedinUrl: contact.linkedin_url || '',
+                photo: contact.photo || `https://ui-avatars.com/api/?name=${encodeURIComponent(avatarName)}&background=random`,
+                status: 'No Contact',
+                note: '',
+                lastOutreached: null,
+              };
+            });
             setActiveContactId(formattedContacts[0]?.id || '');
             setContacts(formattedContacts);
           } else {
