@@ -481,12 +481,18 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
             names = []
             for person in selected_people:
                 first_name = person.get("first_name", "").strip()
+                # Try to get full last name first, fallback to obfuscated if not available
+                last_name = person.get("last_name", "").strip()
                 last_name_obfuscated = person.get("last_name_obfuscated", "").strip()
+                email = person.get("email", "").strip()
                 title = person.get("title", "").strip()
                 
-                # Extract last initial from obfuscated last name (first character)
+                # Extract last initial from obfuscated last name (first character) if no full last name
                 last_initial = ""
-                if last_name_obfuscated:
+                if last_name:
+                    # Use full last name
+                    pass
+                elif last_name_obfuscated:
                     last_initial = last_name_obfuscated[0].upper()
                 
                 # Only process if we have at least a first name
@@ -494,13 +500,17 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
                     # Build Apollo_Contacts entry
                     contact = {
                         "first_name": first_name,
-                        "last_initial": last_initial,
+                        "last_name": last_name if last_name else None,
+                        "last_initial": last_initial if not last_name else None,
+                        "email": email if email else None,
                         "title": title if title else None
                     }
                     apollo_contacts.append(contact)
                     
-                    # Build legacy display name like "Carrie G."
-                    if last_name_obfuscated:
+                    # Build legacy display name like "Carrie G." or "Carrie Smith" if full name available
+                    if last_name:
+                        names.append(f"{first_name} {last_name}")
+                    elif last_name_obfuscated:
                         names.append(f"{first_name} {last_initial}.")
             
             # Store as JSON string in Apollo_Contacts field

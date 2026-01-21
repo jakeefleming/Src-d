@@ -202,12 +202,17 @@ function UploadResults() {
                         <div className="contacts-list">
                           {apolloContacts.map((contact, idx) => (
                             <div key={idx} className="contact-item">
-                              <span className="contact-name">
-                                {contact.first_name} {contact.last_initial}.
-                              </span>
-                              {contact.title && (
-                                <span className="contact-title">{contact.title}</span>
-                              )}
+                              <div className="flex flex-col gap-1">
+                                <span className="contact-name">
+                                  {contact.first_name} {contact.last_name || (contact.last_initial ? `${contact.last_initial}.` : '')}
+                                </span>
+                                {contact.title && (
+                                  <span className="contact-title">{contact.title}</span>
+                                )}
+                                {contact.email && (
+                                  <span className="text-sm text-gray-600">{contact.email}</span>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
