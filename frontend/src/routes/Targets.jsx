@@ -52,18 +52,26 @@ function Carousel({ items }) {
 
   return (
     <div className="relative">
-      <div className="relative bg-blue-50 rounded-xl shadow-md p-8 text-center transition-opacity duration-500">
-        <h2 className="text-2xl font-semibold mb-2">{current.name || 'Unknown'}</h2>
-        <p className="text-gray-600">{current.industry || 'N/A'} • {current.location || 'N/A'}</p>
-        <span className="inline-block mt-3 bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-medium">
+      <Link 
+        to={`/company/${(current.name || '').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')}`}
+        className="block relative bg-gradient-to-br from-blue-50 to-purple-50 rounded-xl shadow-md p-8 text-center transition-all duration-300 hover:shadow-lg hover:scale-[1.01]"
+      >
+        <h2 className="text-2xl font-semibold mb-2 text-gray-900">{current.name || 'Unknown'}</h2>
+        <div className="flex items-center justify-center gap-2 flex-wrap mb-3">
+          <span className="text-sm text-gray-600">{current.industry || 'N/A'}</span>
+          <span className="text-gray-400">•</span>
+          <span className="text-sm text-gray-600">{current.location || 'N/A'}</span>
+        </div>
+        <span className="inline-block bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-medium mb-4">
           Fit Score: {current.score || 0}%
         </span>
         {current.description && (
-          <p className="mt-4 text-gray-700">{current.description}</p>
+          <p className="mt-4 text-gray-700 text-sm leading-relaxed max-w-2xl mx-auto">{current.description}</p>
         )}
-        {/* Placeholder image banner */}
-        <div className="mt-6 h-32 md:h-40 w-full bg-gradient-to-r from-blue-200 to-purple-200 rounded-lg" />
-      </div>
+        <div className="mt-6 text-sm text-blue-600 font-medium">
+          View Company Profile →
+        </div>
+      </Link>
 
       {/* Controls */}
       <button aria-label="Previous" onClick={prev} className="absolute left-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white text-gray-700 rounded-full p-2 shadow transition">

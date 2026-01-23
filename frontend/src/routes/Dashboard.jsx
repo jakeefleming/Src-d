@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import { useDashboardStore } from '../stores/dashboardStore.js';
 import { useTargetStore } from '../stores/targetStore.js';
 import './Dashboard.css';
 
 function Dashboard() {
+  const navigate = useNavigate();
   const loading = useDashboardStore((state) => state.loading);
   const saving = useDashboardStore((state) => state.saving);
   const syncing = useDashboardStore((state) => state.syncing);
@@ -216,17 +218,26 @@ function Dashboard() {
                     ))}
                   </div>
                 ) : (
-                  <div className="ai-placeholder">
-                    <div className="ai-icon-wrapper">
-                      <svg className="w-16 h-16 mx-auto mb-6 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <div className="ai-placeholder flex flex-col items-center pt-0 pb-8 -mt-6">
+                    <button
+                      onClick={() => navigate('/uploads')}
+                      className="w-full mb-6 px-6 py-3 bg-gradient-to-r from-blue-600 to-purple-600 text-white rounded-xl font-semibold hover:from-blue-700 hover:to-purple-700 transition-all shadow-lg hover:shadow-xl transform hover:scale-[1.02] inline-flex items-center justify-center gap-2"
+                    >
+                      <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12" />
+                      </svg>
+                      Go to Uploads
+                    </button>
+                    <div className="ai-icon-wrapper mb-4">
+                      <svg className="w-12 h-12 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
                       </svg>
                     </div>
-                    <p className="text-gray-700 text-center font-semibold text-lg">
-                      Create a thesis to get AI-powered suggestions
+                    <p className="text-gray-700 text-center font-semibold text-base mb-2">
+                      Upload companies to get AI-powered matches
                     </p>
-                    <p className="text-gray-500 text-center text-sm mt-2">
-                      AI will analyze and provide recommendations once data is available
+                    <p className="text-gray-500 text-center text-sm leading-relaxed">
+                      Upload a CSV of companies to match them against your investment thesis and get intelligent recommendations
                     </p>
                   </div>
                 )}
