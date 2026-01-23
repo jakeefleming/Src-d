@@ -3,7 +3,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import ReachOutModal from '../components/ReachOutModal';
+import OutreachSummaryCard from '../components/OutreachSummaryCard';
 import { useTargetStore } from '../stores/targetStore';
+import { apiGetCompanyOutreach } from '../lib/outreach.js';
 
 const STAGES = [
   { label: 'Outreach', value: 'outreach' },
@@ -35,6 +37,7 @@ function CompanyProfile() {
   const { targets, loading, loadTargets, updateTarget, moveToPipeline, deleteTarget } = useTargetStore();
   const [target, setTarget] = useState(null);
   const [contacts, setContacts] = useState([]);
+  const [outreachData, setOutreachData] = useState(null);
   const [updating, setUpdating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [isReachOutOpen, setIsReachOutOpen] = useState(false);
@@ -91,6 +94,50 @@ function CompanyProfile() {
       }
     }
   }, [targets, companySlug]);
+
+  // Load outreach tracking data when target is available
+  useEffect(() => {
+    async function loadOutreachData() {
+      if (!target?._id && !target?.id) {
+        setOutreachData(null);
+        return;
+      }
+
+      try {
+        const companyId = target._id || target.id;
+        const data = await apiGetCompanyOutreach(companyId);
+        setOutreachData(data);
+        
+        // Merge outreach data with contacts to update lastOutreached
+        if (data?.contacts) {
+          setContacts(prevContacts => {
+            if (prevContacts.length === 0) return prevContacts;
+            return prevContacts.map(contact => {
+              const outreachRecord = data.contacts.find(r => r.contactId === contact.id);
+              if (outreachRecord?.lastOutreachAt) {
+                return {
+                  ...contact,
+                  lastOutreached: new Date(outreachRecord.lastOutreachAt).toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                    hour: 'numeric',
+                    minute: '2-digit',
+                  }),
+                };
+              }
+              return contact;
+            });
+          });
+        }
+      } catch (err) {
+        console.error('Failed to load outreach data:', err);
+        setOutreachData(null);
+      }
+    }
+
+    loadOutreachData();
+  }, [target]);
 
   // Handle stage change
   const handleStageChange = async (newStage) => {
@@ -382,7 +429,14 @@ function CompanyProfile() {
           </div>
         </div>
 
-        <div className="bg-white rounded-xl shadow p-6">
+        {/* Outreach Summary Card */}
+        {contacts.length > 0 && (
+          <div className="mt-6">
+            <OutreachSummaryCard contacts={contacts} outreachData={outreachData} />
+          </div>
+        )}
+
+        <div className="bg-white rounded-xl shadow p-6 mt-6">
           <div className="flex items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-semibold text-gray-900">Outreach</h2>
             {contacts.length > 0 && (
@@ -469,6 +523,39 @@ function CompanyProfile() {
         contacts={contacts}
         defaultContactId={activeContact?.id || ''}
         whyInterested={activeContact?.note || ''}
+        companyId={target?._id || target?.id || null}
+        onOutreachSent={async () => {
+          // Reload outreach data after marking as sent
+          if (target?._id || target?.id) {
+            try {
+              const companyId = target._id || target.id;
+              const data = await apiGetCompanyOutreach(companyId);
+              setOutreachData(data);
+              
+              // Update contacts with new outreach data
+              if (data?.contacts && contacts.length > 0) {
+                setContacts(prevContacts => prevContacts.map(contact => {
+                  const outreachRecord = data.contacts.find(r => r.contactId === contact.id);
+                  if (outreachRecord?.lastOutreachAt) {
+                    return {
+                      ...contact,
+                      lastOutreached: new Date(outreachRecord.lastOutreachAt).toLocaleDateString('en-US', {
+                        month: 'short',
+                        day: 'numeric',
+                        year: 'numeric',
+                        hour: 'numeric',
+                        minute: '2-digit',
+                      }),
+                    };
+                  }
+                  return contact;
+                }));
+              }
+            } catch (err) {
+              console.error('Failed to reload outreach data:', err);
+            }
+          }
+        }}
       />
     </div>
   );
