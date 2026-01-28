@@ -3,24 +3,55 @@ import OpenAI from 'openai';
 let clientInitError = null;
 let openaiClientInstance = null;
 
-try {
-  // Lazily initialize the OpenAI client using the API key from environment variables.
-  // We avoid throwing at import time to keep tests lightweight; call sites should
-  // validate configuration before invoking the client.
-  openaiClientInstance = new OpenAI({
-    apiKey: process.env.OPENAI_API_KEY,
-  });
-} catch (err) {
-  clientInitError = err;
+function initializeClient() {
+  if (openaiClientInstance !== null || clientInitError !== null) {
+    return; // Already initialized or failed
+  }
+
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.trim() === '') {
+    clientInitError = new Error('OpenAI API key is not configured. Set OPENAI_API_KEY in your .env file.');
+    return;
+  }
+
+  try {
+    openaiClientInstance = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+    });
+  } catch (err) {
+    clientInitError = err;
+  }
 }
 
-export const openaiClient = openaiClientInstance;
-export const openaiClientError = clientInitError;
+// Initialize lazily - only when first accessed
+function getClient() {
+  initializeClient();
+  if (clientInitError) {
+    throw clientInitError;
+  }
+  if (!openaiClientInstance) {
+    throw new Error('OpenAI client failed to initialize');
+  }
+  return openaiClientInstance;
+}
+
+// Export a proxy that initializes on first access
+export const openaiClient = {
+  get chat() {
+    return getClient().chat;
+  }
+};
+
+export let openaiClientError = null;
 
 export function ensureOpenAIConfigured() {
-  if (!process.env.OPENAI_API_KEY) {
-    const err = new Error('OpenAI API key is not configured. Set OPENAI_API_KEY.');
+  initializeClient();
+  if (!process.env.OPENAI_API_KEY || process.env.OPENAI_API_KEY.trim() === '') {
+    const err = new Error('OpenAI API key is not configured. Set OPENAI_API_KEY in your .env file.');
     err.status = 500;
     throw err;
+  }
+  if (clientInitError) {
+    openaiClientError = clientInitError;
+    throw clientInitError;
   }
 }
