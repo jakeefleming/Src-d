@@ -182,11 +182,17 @@ export async function processCSVWithPython(csvContent, options = {}) {
       let stderr = '';
       
       pythonProcess.stdout.on('data', (data) => {
-        stdout += data.toString();
+        const text = data.toString();
+        stdout += text;
+        // Also log to console so user can see progress in backend terminal
+        process.stdout.write(text);
       });
       
       pythonProcess.stderr.on('data', (data) => {
-        stderr += data.toString();
+        const text = data.toString();
+        stderr += text;
+        // Also log to console so user can see errors in backend terminal
+        process.stderr.write(text);
       });
       
       pythonProcess.on('close', async (code) => {

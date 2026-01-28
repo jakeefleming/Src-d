@@ -1,4 +1,5 @@
 import os
+import sys
 import argparse
 import csv
 import json
@@ -29,6 +30,11 @@ USER_AGENT = (
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Chrome/127.0.0.0 Safari/537.36"
 )
+
+
+def log_print(*args, **kwargs):
+    """Print and immediately flush stdout to ensure output appears."""
+    print(*args, **kwargs, flush=True)
 
 
 def read_companies_from_csv(csv_path: str) -> List[Tuple[str, Optional[str]]]:
@@ -336,13 +342,13 @@ def llm_summarize(
 ) -> Optional[Dict[str, Optional[str]]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        print(f"No OPENAI_API_KEY found in environment")
+        log_print(f"  ⚠️  No OPENAI_API_KEY found in environment")
         return None
 
     try:
         import openai  # type: ignore
     except Exception as e:
-        print(f"OpenAI SDK not installed: {e}")
+        log_print(f"  ⚠️  OpenAI SDK not installed: {e}")
         return None
 
     client = openai.OpenAI(api_key=api_key)
@@ -375,17 +381,17 @@ def llm_summarize(
         try:
             return json.loads(content)
         except Exception as parse_err:
-            print("  ⚠️  Model returned non-JSON. Raw content follows:")
-            print("  --- RAW MODEL OUTPUT START ---")
+            log_print("  ⚠️  Model returned non-JSON. Raw content follows:")
+            log_print("  --- RAW MODEL OUTPUT START ---")
             # Print only a safe prefix to avoid overly long logs
-            print((content or "").strip()[:1200])
+            log_print((content or "").strip()[:1200])
             if content and len(content) > 1200:
-                print("  ... [truncated]")
-            print("  --- RAW MODEL OUTPUT END ---")
-            print(f"  ❌ JSON parse error: {parse_err}")
+                log_print("  ... [truncated]")
+            log_print("  --- RAW MODEL OUTPUT END ---")
+            log_print(f"  ❌ JSON parse error: {parse_err}")
             return None
     except Exception as e:
-        print(f"  ❌ LLM analysis failed: {e}")
+        log_print(f"  ❌ LLM analysis failed: {e}")
         return None
 
 
@@ -644,7 +650,7 @@ def main():
     companies = read_companies_from_csv(csv_input)
     if args.limit and args.limit > 0:
         companies = companies[:args.limit]
-    print(f"Found {len(companies)} companies to process (limit={args.limit})")
+    log_print(f"Found {len(companies)} companies to process (limit={args.limit})")
 
     # Look up URLs for companies that don't have them
     companies_with_urls: List[Tuple[str, str]] = []
@@ -652,15 +658,15 @@ def main():
         if url:
             companies_with_urls.append((company, url))
         else:
-            print(f"\n🔍 Looking up URL for: {company}")
+            log_print(f"\n🔍 Looking up URL for: {company}")
             found_url = find_company_url(company)
             if found_url:
                 companies_with_urls.append((company, found_url))
             else:
-                print(f"  ⚠️  Skipping {company} - no URL found")
+                log_print(f"  ⚠️  Skipping {company} - no URL found")
     
     if not companies_with_urls:
-        print("❌ No companies with valid URLs to process")
+        log_print("❌ No companies with valid URLs to process")
         return
 
     os.makedirs(output_dir, exist_ok=True)
@@ -668,9 +674,9 @@ def main():
     results: List[Dict[str, Optional[str]]] = []
 
     for i, (company, url) in enumerate(companies_with_urls, 1):
-        print(f"\n[{i}/{len(companies)}] Processing: {company}")
-        print(f"  URL: {url}")
-        print(f"  Crawling website...")
+        log_print(f"\n[{i}/{len(companies)}] Processing: {company}")
+        log_print(f"  URL: {url}")
+        log_print(f"  Crawling website...")
         max_pages = args.max_pages
         max_depth = args.max_depth
         if args.crawl_all:
@@ -683,10 +689,10 @@ def main():
             request_delay=args.delay,
             render_js=bool(args.render_js),
         )
-        print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
+        log_print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
         
         if not pages_html:
-            print(f"  ❌ Failed to crawl any pages")
+            log_print(f"  ❌ Failed to crawl any pages")
             results.append(
                 {
                     "company": company,
@@ -700,10 +706,10 @@ def main():
             )
             continue
 
-        print(f"  Extracting information...")
+        log_print(f"  Extracting information...")
         heur = aggregate_extractions(pages_html)
         
-        print(f"  Running LLM analysis...")
+        log_print(f"  Running LLM analysis...")
         # Run LLM and Apollo in parallel to save time
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
@@ -722,18 +728,18 @@ def main():
             apollo_data = apollo_future.result()
         
         if llm:
-            print(f"  ✅ LLM analysis complete")
+            log_print(f"  ✅ LLM analysis complete")
         else:
-            print(f"  ⚠️  LLM analysis skipped (no API key or error)")
+            log_print(f"  ⚠️  LLM analysis skipped (no API key or error)")
         
         if apollo_data:
-            print(f"  ✅ Apollo data retrieved")
+            log_print(f"  ✅ Apollo data retrieved")
         else:
-            print(f"  ⚠️  Apollo data skipped (no API key or error)")
+            log_print(f"  ⚠️  Apollo data skipped (no API key or error)")
         results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data))
-        print(f"  ✅ Completed: {company}")
+        log_print(f"  ✅ Completed: {company}")
 
-    print(f"\n📝 Writing results...")
+    log_print(f"\n📝 Writing results...")
     # Write JSONL
     with open(out_jsonl, "w", encoding="utf-8") as jf:
         for rec in results:
@@ -761,9 +767,9 @@ def main():
                 rec.get("apollo_people_names"),
             ])
     
-    print(f"✅ All done! Results saved to:")
-    print(f"  - {out_jsonl}")
-    print(f"  - {out_csv}")
+    log_print(f"✅ All done! Results saved to:")
+    log_print(f"  - {out_jsonl}")
+    log_print(f"  - {out_csv}")
 
 
 if __name__ == "__main__":
