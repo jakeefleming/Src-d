@@ -1,7 +1,28 @@
+import dotenv from 'dotenv';
+import { fileURLToPath } from 'url';
+import { dirname, join } from 'path';
+import { existsSync } from 'fs';
+
+// Get the directory of the current module
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+
+// Load .env file from the backend directory (parent of src/)
+const envPath = join(__dirname, '..', '.env');
+const result = dotenv.config({ path: envPath });
+
+if (result.error) {
+  console.warn('Warning: Could not load .env file:', result.error.message);
+} else if (!existsSync(envPath)) {
+  console.warn(`Warning: .env file not found at ${envPath}`);
+} else {
+  const loadedVars = Object.keys(result.parsed || {}).length;
+  console.log(`Loaded ${loadedVars} environment variable(s) from .env`);
+}
+
 import express from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
-import dotenv from 'dotenv';
 import { connectDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
@@ -11,8 +32,6 @@ import targetRoutes from './routes/targetRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 import csvProcessorRoutes from './routes/csvProcessorRoutes.js';
 import outreachRoutes from './routes/outreachRoutes.js';
-
-dotenv.config();
 
 const app = express();
 

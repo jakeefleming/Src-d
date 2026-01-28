@@ -93,3 +93,91 @@ export async function markOutreachSent(req, res, next) {
     next(err);
   }
 }
+
+export async function getDraft(req, res, next) {
+  try {
+    assertDBConnected();
+    const userId = req.userId;
+    const { companyId, contactId } = req.query;
+
+    if (!companyId || !contactId) {
+      return res.status(400).json({ message: 'companyId and contactId are required' });
+    }
+
+    const outreach = await ContactOutreach.findOne({ userId, companyId, contactId });
+
+    if (!outreach || !outreach.draftSubject || !outreach.draftBody) {
+      return res.json({
+        subject: '',
+        body: '',
+        tone: null,
+        length: null,
+        formality: null,
+        customInstructions: null,
+        updatedAt: null,
+      });
+    }
+
+    res.json({
+      subject: outreach.draftSubject || '',
+      body: outreach.draftBody || '',
+      tone: outreach.draftTone || null,
+      length: outreach.draftLength || null,
+      formality: outreach.draftFormality || null,
+      customInstructions: outreach.draftCustomInstructions || null,
+      updatedAt: outreach.draftUpdatedAt || null,
+    });
+  } catch (err) {
+    console.error('Failed to get draft:', err);
+    next(err);
+  }
+}
+
+export async function saveDraft(req, res, next) {
+  try {
+    assertDBConnected();
+    const userId = req.userId;
+    const { companyId, contactId, subject, body, tone, length, formality, customInstructions } = req.body;
+
+    if (!companyId || !contactId) {
+      return res.status(400).json({ message: 'companyId and contactId are required' });
+    }
+
+    const draftData = {
+      draftSubject: subject || null,
+      draftBody: body || null,
+      draftTone: tone || null,
+      draftLength: length || null,
+      draftFormality: formality || null,
+      draftCustomInstructions: customInstructions || null,
+      draftUpdatedAt: new Date(),
+    };
+
+    const outreach = await ContactOutreach.findOneAndUpdate(
+      { userId, companyId, contactId },
+      {
+        $set: draftData,
+        $setOnInsert: {
+          userId,
+          companyId,
+          contactId,
+          status: 'DRAFTED',
+        },
+      },
+      { upsert: true, new: true }
+    );
+
+    res.json({
+      subject: outreach.draftSubject || '',
+      body: outreach.draftBody || '',
+      tone: outreach.draftTone || null,
+      length: outreach.draftLength || null,
+      formality: outreach.draftFormality || null,
+      customInstructions: outreach.draftCustomInstructions || null,
+      updatedAt: outreach.draftUpdatedAt || null,
+    });
+  } catch (err) {
+    console.error('Failed to save draft:', err);
+    next(err);
+  }
+}
