@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import Button from './Button';
-import { apiGenerateOutreach, apiMarkOutreachSent } from '../lib/outreach.js';
+import { apiGenerateOutreach, apiMarkOutreachSent, apiGetDraft, apiSaveDraft } from '../lib/outreach.js';
 import { useUserStore } from '../stores/userStore.js';
 
 function formatRange(min, max) {
@@ -46,7 +46,6 @@ export default function ReachOutModal({
   onOutreachSent = null,
 }) {
   const { ensureUser } = useUserStore();
-  const [step, setStep] = useState('customize'); // 'customize' | 'result'
   const [selectedContactId, setSelectedContactId] = useState(defaultContactId);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -60,6 +59,7 @@ export default function ReachOutModal({
   const [markingSent, setMarkingSent] = useState(false);
   const [sentAt, setSentAt] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
+  const [loadingDraft, setLoadingDraft] = useState(false);
 
   const selectedContact = useMemo(() => {
     const match = contacts.find((c) => c.id === selectedContactId);
@@ -87,15 +87,19 @@ Email requirements:
 ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.customInstructions}` : ''}`;
   }, [preferences]);
 
+  // Load draft when modal opens or contact changes
+  useEffect(() => {
+    if (open && companyId && selectedContactId) {
+      loadDraft(selectedContactId);
+    }
+  }, [open, companyId, selectedContactId]);
+
+  // Reset state when modal opens
   useEffect(() => {
     if (open) {
       setSelectedContactId(defaultContactId || contacts[0]?.id || '');
       setError('');
       setLastCopied('');
-      setSubject('');
-      setBody('');
-      setStep('customize');
-      setPreferences(DEFAULT_PREFERENCES);
       setShowAdvanced(false);
       setCustomPrompt('');
       setShowMarkSentDialog(false);
@@ -109,6 +113,57 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
       setSentAt(`${year}-${month}-${day}T${hours}:${minutes}`);
     }
   }, [open, defaultContactId, contacts]);
+
+  async function loadDraft(contactId) {
+    if (!companyId || !contactId) return;
+    
+    setLoadingDraft(true);
+    try {
+      const draft = await apiGetDraft(companyId, contactId);
+      if (draft.subject || draft.body) {
+        setSubject(draft.subject || '');
+        setBody(draft.body || '');
+        // Restore preferences if they exist
+        if (draft.tone || draft.length || draft.formality || draft.customInstructions) {
+          setPreferences({
+            tone: draft.tone || DEFAULT_PREFERENCES.tone,
+            length: draft.length || DEFAULT_PREFERENCES.length,
+            formality: draft.formality || DEFAULT_PREFERENCES.formality,
+            customInstructions: draft.customInstructions || '',
+          });
+        }
+      } else {
+        // No draft exists, reset to empty
+        setSubject('');
+        setBody('');
+      }
+    } catch (err) {
+      console.error('Failed to load draft:', err);
+      // Don't show error for draft loading failures, just use empty state
+    } finally {
+      setLoadingDraft(false);
+    }
+  }
+
+  async function saveDraftToServer(contactId, subjectValue, bodyValue) {
+    if (!companyId || !contactId) return;
+    
+    try {
+      await apiSaveDraft({
+        companyId,
+        contactId,
+        subject: subjectValue,
+        body: bodyValue,
+        tone: preferences.tone,
+        length: preferences.length,
+        formality: preferences.formality,
+        customInstructions: preferences.customInstructions,
+      });
+    } catch (err) {
+      console.error('Failed to save draft:', err);
+      // Don't show error for draft saving failures
+    }
+  }
 
   async function handleGenerate(contactId = selectedContactId) {
     if (!open) return;
@@ -162,9 +217,12 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
       };
 
       const result = await apiGenerateOutreach(payload);
-      setSubject(result.subject || '');
-      setBody(result.body || '');
-      setStep('result');
+      const newSubject = result.subject || '';
+      const newBody = result.body || '';
+      setSubject(newSubject);
+      setBody(newBody);
+      // Save draft after generating
+      await saveDraftToServer(contactId, newSubject, newBody);
     } catch (err) {
       console.error('Failed to generate outreach email:', err);
       setError(err.message || 'Failed to generate email. Please try again.');
@@ -256,12 +314,10 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
         <div className="flex items-start justify-between gap-4 mb-6">
           <div>
             <h3 className="text-2xl font-semibold text-gray-900">
-              {step === 'customize' ? 'Customize your outreach' : 'Review your email'}
+              Customize your outreach
             </h3>
             <p className="text-base text-gray-500 mt-1">
-              {step === 'customize'
-                ? 'Adjust the style and tone, or use defaults for a professional email.'
-                : 'Review and edit the generated email before sending.'}
+              Adjust the style and tone, or use defaults for a professional email.
             </p>
           </div>
           <button
@@ -273,8 +329,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
           </button>
         </div>
 
-        {step === 'customize' && (
-          <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-6">
             {/* Contact Selection */}
             {contacts.length > 1 && (
               <div>
@@ -283,7 +338,14 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                 </label>
                 <select
                   value={selectedContact?.id || ''}
-                  onChange={(e) => setSelectedContactId(e.target.value)}
+                  onChange={(e) => {
+                    const newContactId = e.target.value;
+                    // Save current draft before switching
+                    if (companyId && selectedContactId && (subject || body)) {
+                      saveDraftToServer(selectedContactId, subject, body);
+                    }
+                    setSelectedContactId(newContactId);
+                  }}
                   className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
                 >
                   {contacts.map((c) => (
@@ -438,73 +500,99 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
               )}
             </div>
 
-            {/* Error Message */}
-            {error && (
-              <div className="text-base text-red-600 bg-red-50 border border-red-100 rounded-lg px-4 py-3">
-                {error}
-              </div>
-            )}
+            {/* Generated Email Section - Show when subject/body exists */}
+            {(subject || body) && (
+              <>
+                <div className="border-t border-gray-200 pt-6 mt-4">
+                  <div className="flex items-center justify-between mb-4">
+                    <h4 className="text-lg font-semibold text-gray-900">Generated Email</h4>
+                    {lastCopied && <span className="text-sm text-green-600">{lastCopied}</span>}
+                  </div>
 
-            {/* Action Buttons */}
-            <div className="flex items-center justify-between pt-4 border-t border-gray-200">
-              <Button variant="secondary" onClick={onClose}>
-                Cancel
-              </Button>
-              <Button
-                onClick={() => handleGenerate(selectedContact?.id)}
-                disabled={loading || contacts.length === 0}
-              >
-                {loading ? (
-                  <span className="flex items-center gap-2">
-                    <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
-                      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
-                    </svg>
-                    Generating...
-                  </span>
-                ) : (
-                  'Generate Email'
-                )}
-              </Button>
-            </div>
-          </div>
-        )}
+                  {/* Contact Info Banner */}
+                  {selectedContact && (
+                    <div className="flex items-center gap-3 bg-gray-50 rounded-lg p-3 mb-4">
+                      <div className="text-sm text-gray-600">
+                        <span className="font-medium text-gray-900">{selectedContact.name}</span>
+                        {selectedContact.title && <span> • {selectedContact.title}</span>}
+                      </div>
+                    </div>
+                  )}
 
-        {step === 'result' && (
-          <div className="flex flex-col gap-6">
-            {/* Contact Info Banner */}
-            {selectedContact && (
-              <div className="flex items-center gap-3 bg-gray-50 rounded-lg p-3">
-                <div className="text-sm text-gray-600">
-                  <span className="font-medium text-gray-900">{selectedContact.name}</span>
-                  {selectedContact.title && <span> • {selectedContact.title}</span>}
+                  {/* Subject */}
+                  <div className="mb-4">
+                    <label className="block text-base font-medium text-gray-700 mb-2">Subject</label>
+                    <input
+                      type="text"
+                      value={subject}
+                      onChange={(e) => {
+                        setSubject(e.target.value);
+                        // Auto-save draft on change
+                        if (companyId && selectedContactId) {
+                          saveDraftToServer(selectedContactId, e.target.value, body);
+                        }
+                      }}
+                      className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                      placeholder="Subject line"
+                    />
+                  </div>
+
+                  {/* Body */}
+                  <div className="mb-4">
+                    <label className="block text-base font-medium text-gray-700 mb-2">Body</label>
+                    <textarea
+                      value={body}
+                      onChange={(e) => {
+                        setBody(e.target.value);
+                        // Auto-save draft on change
+                        if (companyId && selectedContactId) {
+                          saveDraftToServer(selectedContactId, subject, e.target.value);
+                        }
+                      }}
+                      rows={12}
+                      className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                      placeholder="Email body"
+                    />
+                  </div>
+
+                  {/* Mark as Sent Dialog */}
+                  {showMarkSentDialog && (
+                    <div className="border border-gray-200 rounded-lg p-4 bg-gray-50 mb-4">
+                      <div className="mb-4">
+                        <label className="block text-sm font-medium text-gray-700 mb-2">
+                          Sent at <span className="text-red-500">*</span>
+                        </label>
+                        <input
+                          type="datetime-local"
+                          value={sentAt}
+                          onChange={(e) => setSentAt(e.target.value)}
+                          className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-2 text-base"
+                          required
+                        />
+                        <p className="text-xs text-gray-500 mt-1">
+                          This updates your outreach timeline and follow-up reminders.
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <Button
+                          variant="secondary"
+                          onClick={() => setShowMarkSentDialog(false)}
+                          disabled={markingSent}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          onClick={handleMarkSent}
+                          disabled={markingSent || !sentAt}
+                        >
+                          {markingSent ? 'Saving...' : 'Save'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
+              </>
             )}
-
-            {/* Subject */}
-            <div>
-              <label className="block text-lg font-medium text-gray-700 mb-2">Subject</label>
-              <input
-                type="text"
-                value={subject}
-                onChange={(e) => setSubject(e.target.value)}
-                className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-xl"
-                placeholder="Subject line"
-              />
-            </div>
-
-            {/* Body */}
-            <div>
-              <label className="block text-lg font-medium text-gray-700 mb-2">Body</label>
-              <textarea
-                value={body}
-                onChange={(e) => setBody(e.target.value)}
-                rows={12}
-                className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-xl"
-                placeholder="Email body"
-              />
-            </div>
 
             {/* Error Message */}
             {error && (
@@ -520,81 +608,51 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
               </div>
             )}
 
-            {/* Mark as Sent Dialog */}
-            {showMarkSentDialog && (
-              <div className="border border-gray-200 rounded-lg p-4 bg-gray-50">
-                <div className="mb-4">
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Sent at <span className="text-red-500">*</span>
-                  </label>
-                  <input
-                    type="datetime-local"
-                    value={sentAt}
-                    onChange={(e) => setSentAt(e.target.value)}
-                    className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-2 text-base"
-                    required
-                  />
-                  <p className="text-xs text-gray-500 mt-1">
-                    This updates your outreach timeline and follow-up reminders.
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Button
-                    variant="secondary"
-                    onClick={() => setShowMarkSentDialog(false)}
-                    disabled={markingSent}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    onClick={handleMarkSent}
-                    disabled={markingSent || !sentAt}
-                  >
-                    {markingSent ? 'Saving...' : 'Save'}
-                  </Button>
-                </div>
-              </div>
-            )}
-
             {/* Action Buttons */}
             <div className="flex items-center justify-between pt-4 border-t border-gray-200">
+              <Button variant="secondary" onClick={onClose}>
+                Cancel
+              </Button>
               <div className="flex items-center gap-3">
-                <Button variant="secondary" onClick={() => setStep('customize')}>
-                  ← Back to customize
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={() => handleGenerate(selectedContact?.id)}
-                  disabled={loading}
-                >
-                  {loading ? 'Regenerating...' : 'Regenerate'}
-                </Button>
-              </div>
-              <div className="flex items-center gap-3">
-                {lastCopied && <span className="text-base text-green-600">{lastCopied}</span>}
-                <Button
-                  variant="secondary"
-                  onClick={handleCopy}
-                  disabled={!subject && !body}
-                >
-                  Copy to clipboard
-                </Button>
-                {companyId && (
-                  <Button
-                    variant="secondary"
-                    onClick={handleOpenMarkSentDialog}
-                    disabled={!subject && !body || markingSent || showMarkSentDialog}
-                  >
-                    Mark as Sent
-                  </Button>
+                {(subject || body) && (
+                  <>
+                    <Button
+                      variant="secondary"
+                      onClick={handleCopy}
+                      disabled={!subject && !body}
+                    >
+                      Copy to clipboard
+                    </Button>
+                    {companyId && (
+                      <Button
+                        variant="secondary"
+                        onClick={handleOpenMarkSentDialog}
+                        disabled={!subject && !body || markingSent || showMarkSentDialog}
+                      >
+                        Mark as Sent
+                      </Button>
+                    )}
+                  </>
                 )}
-                <Button onClick={onClose} disabled={markingSent}>
-                  Done
+                <Button
+                  onClick={() => handleGenerate(selectedContact?.id)}
+                  disabled={loading || contacts.length === 0}
+                >
+                  {loading ? (
+                    <span className="flex items-center gap-2">
+                      <svg className="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none">
+                        <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
+                        <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v4a4 4 0 00-4 4H4z" />
+                      </svg>
+                      {subject || body ? 'Regenerating...' : 'Generating...'}
+                    </span>
+                  ) : (
+                    subject || body ? 'Regenerate' : 'Generate Email'
+                  )}
                 </Button>
               </div>
             </div>
           </div>
-        )}
 
         {/* Loading Overlay */}
         {loading && (
