@@ -1,6 +1,6 @@
 .env
 /backend/.env
-in_progres/venv
+in_progress/venv/
 /dist
 /build
 /node_modules
