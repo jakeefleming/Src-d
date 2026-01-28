@@ -3,4 +3,4 @@
 in_progress/venv/
 /dist
 /build
-/node_modules
+/node_modules**/venv/
