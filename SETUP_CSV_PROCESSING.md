@@ -42,16 +42,29 @@ playwright install chromium
 Create a `.env` file in the project root (`/Users/anshmotiani/Desktop/Github/project-jasoc/.env`):
 
 ```env
-# OpenAI API Key (required for LLM analysis)
+# OpenAI API Key (required for LLM analysis and URL lookup fallback)
 OPENAI_API_KEY=your_openai_api_key_here
 
 # Apollo.io API Key (required for contact data)
 APOLLO_API_KEY=your_apollo_api_key_here
+
+# Brave Search API (required for URL lookup)
+BRAVE_SEARCH_API_KEY=your_brave_search_api_key_here
 ```
 
-**Note:** The script will work without these keys, but:
-- Without `OPENAI_API_KEY`: LLM analysis will be skipped
-- Without `APOLLO_API_KEY`: Apollo contact data will be skipped
+**Note:** The script requires these keys:
+- `BRAVE_SEARCH_API_KEY`: **Required** for URL lookup from company names
+- `OPENAI_API_KEY`: Required for LLM analysis (company info extraction)
+- `APOLLO_API_KEY`: Required for contact data
+
+### Setting Up Brave Search API
+
+1. Go to [Brave Search API](https://brave.com/search/api/)
+2. Sign up for an account
+3. Create an API key
+4. Add `BRAVE_SEARCH_API_KEY` to your `.env` file
+
+The Brave Search API provides independent search results and is used exclusively for finding company website URLs.
 
 ## Step 3: Test the Python Script Directly
 
@@ -89,15 +102,27 @@ The frontend should start on `http://localhost:5173`
 ## Step 6: Test the Integration
 
 1. Open `http://localhost:5173/upload` in your browser
-2. Upload a CSV file with format:
+2. Upload a CSV file. **Two formats are supported:**
+
+   **Format 1: Company Name + URL (two columns)**
    ```
    Company Name,URL
    10X Engineering Materials,https://10xem.com/
    Apex Machine Group,https://apexmachinegroup.com/
    ```
+
+   **Format 2: Company Name only (single column)**
+   ```
+   Company Name
+   10X Engineering Materials
+   Apex Machine Group
+   ```
+   When using single column, the system will automatically look up URLs using Brave Search API.
+
 3. The system will:
    - Save the upload
-   - Process it with Python script (crawling + AI analysis)
+   - Look up URLs (if not provided)
+   - Process with Python script (crawling + AI analysis)
    - Display results
 
 ## Troubleshooting

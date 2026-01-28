@@ -31,43 +31,55 @@ USER_AGENT = (
 )
 
 
-def read_companies_from_csv(csv_path: str) -> List[Tuple[str, str]]:
-    companies: List[Tuple[str, str]] = []
+def read_companies_from_csv(csv_path: str) -> List[Tuple[str, Optional[str]]]:
+    """
+    Read companies from CSV. Supports two formats:
+    1. Company Name, URL (two columns)
+    2. Company Name (single column - URL will be looked up)
+    """
+    companies: List[Tuple[str, Optional[str]]] = []
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
         first_row = True
         for row in reader:
-            if not row or len(row) < 2:
+            if not row or len(row) < 1:
                 continue
             
             name = row[0].strip()
-            url = row[1].strip()
+            if not name:
+                continue
+            
+            # Check if single column (name only) or two columns (name, url)
+            has_url = len(row) >= 2 and row[1].strip()
+            url = row[1].strip() if has_url else None
             
             # Skip header row - check if first row looks like headers
             if first_row:
                 first_row = False
                 name_lower = name.lower()
-                url_lower = url.lower() if url else ""
                 
                 # Common header patterns
                 header_patterns = [
-                    "company", "name", "company name", "organization", "org",
-                    "url", "website", "link", "web", "domain", "site"
+                    "company", "name", "company name", "organization", "org"
                 ]
                 
                 # Check if this looks like a header row
                 is_header = (
                     any(pattern in name_lower for pattern in header_patterns) or
-                    any(pattern in url_lower for pattern in ["url", "website", "link", "web", "domain", "site"]) or
-                    not url.startswith(("http://", "https://", "www."))  # URL doesn't look like a real URL
+                    (has_url and url and any(pattern in url.lower() for pattern in ["url", "website", "link", "web", "domain", "site"]))
                 )
                 
                 if is_header:
                     continue
             
-            # Validate URL format
-            if name and url and (url.startswith(("http://", "https://", "www.")) or "." in url):
-                companies.append((name, url))
+            # If URL provided, validate it
+            if has_url and url:
+                # Validate URL format
+                if url.startswith(("http://", "https://", "www.")) or "." in url:
+                    companies.append((name, url))
+            else:
+                # Name only - URL will be looked up later
+                companies.append((name, None))
     return companies
 
 
@@ -377,6 +389,83 @@ def llm_summarize(
         return None
 
 
+def find_company_url(company_name: str) -> Optional[str]:
+    """
+    Find company website URL using Brave Search API.
+    Returns the most likely website URL for the company.
+    """
+    def _is_bad_domain(link: str) -> bool:
+        l = (link or "").lower()
+        # Prefer official sites; filter obvious directories/social/job boards
+        bad = [
+            "linkedin.com",
+            "facebook.com",
+            "twitter.com",
+            "x.com",
+            "crunchbase.com",
+            "wikipedia.org",
+            "glassdoor.com",
+            "indeed.com",
+            "yelp.com",
+            "pitchbook.com",
+            "zoominfo.com",
+            "apollo.io",
+        ]
+        return any(b in l for b in bad)
+
+    def _pick_first_good(links: List[str]) -> Optional[str]:
+        for link in links:
+            if not link:
+                continue
+            if _is_bad_domain(link):
+                continue
+            if link.startswith(("http://", "https://")):
+                return link
+        # fallback: first http(s)
+        for link in links:
+            if link and link.startswith(("http://", "https://")):
+                return link
+        return None
+
+    # Brave Search API
+    brave_api_key = os.getenv("BRAVE_SEARCH_API_KEY")
+    if not brave_api_key:
+        print(f"  ⚠️  No BRAVE_SEARCH_API_KEY found in environment")
+        print(f"  ❌ Could not find URL for {company_name} (Brave Search API key required)")
+        return None
+    
+    try:
+        search_url = "https://api.search.brave.com/res/v1/web/search"
+        headers = {
+            "X-Subscription-Token": brave_api_key,
+            "Accept": "application/json",
+        }
+        params = {
+            "q": f"{company_name} official website",
+            "count": 10,  # Get top 10 results
+        }
+        
+        resp = requests.get(search_url, headers=headers, params=params, timeout=8)
+        if resp.status_code == 200:
+            data = resp.json()
+            # Brave Search returns results in web.results array
+            web_results = data.get("web", {}).get("results", []) or []
+            links = [result.get("url", "") for result in web_results]
+            picked = _pick_first_good(links)
+            if picked:
+                print(f"  ✅ Found URL via Brave Search: {picked}")
+                return picked
+            else:
+                print(f"  ⚠️  Brave Search returned results but none passed filters")
+        else:
+            print(f"  ⚠️  Brave Search API returned status {resp.status_code}: {resp.text[:200]}")
+    except Exception as e:
+        print(f"  ⚠️  Brave Search API failed: {e}")
+    
+    print(f"  ❌ Could not find URL for {company_name}")
+    return None
+
+
 def extract_domain_from_url(url: str) -> str:
     """Extract clean domain from URL (e.g., 'https://www.apple.com' -> 'apple.com')."""
     parsed = urlparse(url)
@@ -557,11 +646,28 @@ def main():
         companies = companies[:args.limit]
     print(f"Found {len(companies)} companies to process (limit={args.limit})")
 
+    # Look up URLs for companies that don't have them
+    companies_with_urls: List[Tuple[str, str]] = []
+    for company, url in companies:
+        if url:
+            companies_with_urls.append((company, url))
+        else:
+            print(f"\n🔍 Looking up URL for: {company}")
+            found_url = find_company_url(company)
+            if found_url:
+                companies_with_urls.append((company, found_url))
+            else:
+                print(f"  ⚠️  Skipping {company} - no URL found")
+    
+    if not companies_with_urls:
+        print("❌ No companies with valid URLs to process")
+        return
+
     os.makedirs(output_dir, exist_ok=True)
 
     results: List[Dict[str, Optional[str]]] = []
 
-    for i, (company, url) in enumerate(companies, 1):
+    for i, (company, url) in enumerate(companies_with_urls, 1):
         print(f"\n[{i}/{len(companies)}] Processing: {company}")
         print(f"  URL: {url}")
         print(f"  Crawling website...")
