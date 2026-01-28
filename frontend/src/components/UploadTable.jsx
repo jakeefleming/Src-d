@@ -109,7 +109,9 @@ function DownloadButton({ upload }) {
       if (res.ok) {
         csvText = await res.text();
       }
-    } catch {}
+    } catch {
+      // Ignore download errors; we'll fall back to local storage cache below.
+    }
     if (!csvText) {
       csvText = getUploadFileContent(id);
     }

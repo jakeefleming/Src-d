@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
@@ -14,11 +14,7 @@ function UploadResults() {
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    loadUpload();
-  }, [id]);
-
-  const loadUpload = async () => {
+  const loadUpload = useCallback(async () => {
     try {
       const ensured = await ensureUser();
       const uploads = await apiListUploads(ensured._id);
@@ -38,7 +34,11 @@ function UploadResults() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [ensureUser, id]);
+
+  useEffect(() => {
+    loadUpload();
+  }, [loadUpload]);
 
   const parseApolloContacts = (contactsJson) => {
     if (!contactsJson) return [];

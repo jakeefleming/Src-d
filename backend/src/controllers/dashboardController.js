@@ -1,5 +1,4 @@
 import Dashboard from '../models/Dashboard.js';
-import Asset from '../models/Asset.js';
 import Target from '../models/Target.js';
 
 function assertDBConnected() {
@@ -247,10 +246,7 @@ export async function getDashboardSnapshot(req, res, next) {
 
     const summary = dashboard.toSummary();
 
-    const [assetCount, allTargets] = await Promise.all([
-      Asset.countDocuments({ userId }),
-      Target.find({ userId }).catch(() => []),
-    ]);
+    const allTargets = await Target.find({ userId }).catch(() => []);
 
     // Separate targets in pipeline from those not in pipeline
     const pipelineTargets = allTargets.filter(t => t.stage !== null && t.stage !== undefined);

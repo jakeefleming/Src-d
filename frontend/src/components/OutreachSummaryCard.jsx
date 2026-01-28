@@ -165,6 +165,7 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
   }, [contacts, outreachData]);
   
   const { coverage, followUpUrgency, responseHealth, lastOutreachAt, recommendedAction, statusColor } = metrics;
+  const lastActivityText = lastOutreachAt ? formatRelativeTime(new Date(lastOutreachAt)) : null;
   
   // Status pill text and styling
   const statusPillConfig = {
@@ -187,6 +188,9 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
           <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${pill.bg} ${pill.textColor} ${pill.border}`}>
             {pill.text}
           </span>
+        </div>
+        <div className="text-xs text-gray-500">
+          {lastActivityText ? `Last activity: ${lastActivityText}` : 'No outreach yet'}
         </div>
       </div>
       

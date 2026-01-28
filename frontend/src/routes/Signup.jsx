@@ -54,10 +54,10 @@ function Signup() {
     }
 
     try {
-      const { confirmPassword, ...signupData } = formData;
+      const { confirmPassword: _confirmPassword, ...signupData } = formData;
       await signup(signupData);
       navigate('/');
-    } catch (err) {
+    } catch {
       // Error is handled by store
     }
   };

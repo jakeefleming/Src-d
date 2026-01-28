@@ -9,9 +9,6 @@ import Upload from './routes/Upload';
 import InvestorProfile from './routes/InvestorProfile';
 import Targets from './routes/Targets';
 import DealTracker from './routes/DealTracker';
-import Portfolio from './routes/Portfolio';
-import AddAsset from './routes/AddAsset';
-import EditAsset from './routes/EditAsset';
 import CompanyProfile from './routes/CompanyProfile';
 import UploadResults from './routes/UploadResults';
 import ForgotPassword from './routes/ForgotPassword';
@@ -91,30 +88,9 @@ function App() {
           }
         />
         <Route
-          path="/portfolio"
-          element={
-            <ProtectedRoute>
-              <Portfolio />
-            </ProtectedRoute>
-          }
+          path="*"
+          element={<Navigate to="/landing" replace />}
         />
-        <Route
-          path="/portfolio/add"
-          element={
-            <ProtectedRoute>
-              <AddAsset />
-            </ProtectedRoute>
-          }
-        />
-        <Route
-          path="/portfolio/:id/edit"
-          element={
-            <ProtectedRoute>
-              <EditAsset />
-            </ProtectedRoute>
-          }
-        />
-        <Route path="*" element={<Navigate to="/landing" replace />} />
       </Routes>
     </BrowserRouter>
   );

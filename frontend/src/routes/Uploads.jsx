@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
@@ -16,11 +16,7 @@ function Uploads() {
   const [loading, setLoading] = useState(true);
   const { loadTargets, loadTopTargets, loadPipelineTargets } = useTargetStore();
 
-  useEffect(() => {
-    loadUploads();
-  }, []);
-
-  const loadUploads = async () => {
+  const loadUploads = useCallback(async () => {
     try {
       const ensured = await ensureUser();
       const data = await apiListUploads(ensured._id);
@@ -32,7 +28,11 @@ function Uploads() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [ensureUser]);
+
+  useEffect(() => {
+    loadUploads();
+  }, [loadUploads]);
 
   const refreshTargets = async () => {
     try {
