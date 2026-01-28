@@ -395,10 +395,15 @@ def llm_summarize(
         return None
 
 
+# Rate limiting for Brave Search API - simple wait time between calls
+BRAVE_API_RATE_LIMIT = float(os.getenv("BRAVE_API_RATE_LIMIT", "1.0"))
+
+
 def find_company_url(company_name: str) -> Optional[str]:
     """
     Find company website URL using Brave Search API.
     Returns the most likely website URL for the company.
+    Waits BRAVE_API_RATE_LIMIT seconds before making the API call.
     """
     def _is_bad_domain(link: str) -> bool:
         l = (link or "").lower()
@@ -436,9 +441,13 @@ def find_company_url(company_name: str) -> Optional[str]:
     # Brave Search API
     brave_api_key = os.getenv("BRAVE_SEARCH_API_KEY")
     if not brave_api_key:
-        print(f"  ⚠️  No BRAVE_SEARCH_API_KEY found in environment")
-        print(f"  ❌ Could not find URL for {company_name} (Brave Search API key required)")
+        log_print(f"  ⚠️  No BRAVE_SEARCH_API_KEY found in environment")
+        log_print(f"  ❌ Could not find URL for {company_name} (Brave Search API key required)")
         return None
+    
+    # Simple rate limiting: wait before each API call
+    log_print(f"  ⏳ Waiting {BRAVE_API_RATE_LIMIT}s before Brave API call...")
+    time.sleep(BRAVE_API_RATE_LIMIT)
     
     try:
         search_url = "https://api.search.brave.com/res/v1/web/search"
@@ -459,16 +468,16 @@ def find_company_url(company_name: str) -> Optional[str]:
             links = [result.get("url", "") for result in web_results]
             picked = _pick_first_good(links)
             if picked:
-                print(f"  ✅ Found URL via Brave Search: {picked}")
+                log_print(f"  ✅ Found URL via Brave Search: {picked}")
                 return picked
             else:
-                print(f"  ⚠️  Brave Search returned results but none passed filters")
+                log_print(f"  ⚠️  Brave Search returned results but none passed filters")
         else:
-            print(f"  ⚠️  Brave Search API returned status {resp.status_code}: {resp.text[:200]}")
+            log_print(f"  ⚠️  Brave Search API returned status {resp.status_code}: {resp.text[:200]}")
     except Exception as e:
-        print(f"  ⚠️  Brave Search API failed: {e}")
+        log_print(f"  ⚠️  Brave Search API failed: {e}")
     
-    print(f"  ❌ Could not find URL for {company_name}")
+    log_print(f"  ❌ Could not find URL for {company_name}")
     return None
 
 
