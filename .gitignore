@@ -13,4 +13,6 @@
 /frontend/node_modules
 /dist
 /build
+/in_progress/venv/
+/in_progress/temp/
 /node_modules
