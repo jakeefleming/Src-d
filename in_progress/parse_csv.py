@@ -1,4 +1,5 @@
 import os
+import sys
 import argparse
 import csv
 import json
@@ -31,43 +32,60 @@ USER_AGENT = (
 )
 
 
-def read_companies_from_csv(csv_path: str) -> List[Tuple[str, str]]:
-    companies: List[Tuple[str, str]] = []
+def log_print(*args, **kwargs):
+    """Print and immediately flush stdout to ensure output appears."""
+    print(*args, **kwargs, flush=True)
+
+
+def read_companies_from_csv(csv_path: str) -> List[Tuple[str, Optional[str]]]:
+    """
+    Read companies from CSV. Supports two formats:
+    1. Company Name, URL (two columns)
+    2. Company Name (single column - URL will be looked up)
+    """
+    companies: List[Tuple[str, Optional[str]]] = []
     with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.reader(f)
         first_row = True
         for row in reader:
-            if not row or len(row) < 2:
+            if not row or len(row) < 1:
                 continue
             
             name = row[0].strip()
-            url = row[1].strip()
+            if not name:
+                continue
+            
+            # Check if single column (name only) or two columns (name, url)
+            has_url = len(row) >= 2 and row[1].strip()
+            url = row[1].strip() if has_url else None
             
             # Skip header row - check if first row looks like headers
             if first_row:
                 first_row = False
                 name_lower = name.lower()
-                url_lower = url.lower() if url else ""
                 
                 # Common header patterns
                 header_patterns = [
-                    "company", "name", "company name", "organization", "org",
-                    "url", "website", "link", "web", "domain", "site"
+                    "company", "name", "company name", "organization", "org"
                 ]
                 
                 # Check if this looks like a header row
                 is_header = (
                     any(pattern in name_lower for pattern in header_patterns) or
-                    any(pattern in url_lower for pattern in ["url", "website", "link", "web", "domain", "site"]) or
-                    not url.startswith(("http://", "https://", "www."))  # URL doesn't look like a real URL
+                    (has_url and url and any(pattern in url.lower() for pattern in ["url", "website", "link", "web", "domain", "site"]))
                 )
                 
                 if is_header:
                     continue
             
-            # Validate URL format
-            if name and url and (url.startswith(("http://", "https://", "www.")) or "." in url):
-                companies.append((name, url))
+            # If URL provided, validate it
+            if has_url and url:
+                # Validate URL format
+                if url.startswith(("http://", "https://", "www.")) or "." in url:
+                    companies.append((name, url))
+            else:
+                # Name only - URL will be looked up later
+                companies.append((name, None))
     return companies
 
 
@@ -324,13 +342,13 @@ def llm_summarize(
 ) -> Optional[Dict[str, Optional[str]]]:
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        print(f"No OPENAI_API_KEY found in environment")
+        log_print(f"  ⚠️  No OPENAI_API_KEY found in environment")
         return None
 
     try:
         import openai  # type: ignore
     except Exception as e:
-        print(f"OpenAI SDK not installed: {e}")
+        log_print(f"  ⚠️  OpenAI SDK not installed: {e}")
         return None
 
     client = openai.OpenAI(api_key=api_key)
@@ -363,18 +381,104 @@ def llm_summarize(
         try:
             return json.loads(content)
         except Exception as parse_err:
-            print("  ⚠️  Model returned non-JSON. Raw content follows:")
-            print("  --- RAW MODEL OUTPUT START ---")
+            log_print("  ⚠️  Model returned non-JSON. Raw content follows:")
+            log_print("  --- RAW MODEL OUTPUT START ---")
             # Print only a safe prefix to avoid overly long logs
-            print((content or "").strip()[:1200])
+            log_print((content or "").strip()[:1200])
             if content and len(content) > 1200:
-                print("  ... [truncated]")
-            print("  --- RAW MODEL OUTPUT END ---")
-            print(f"  ❌ JSON parse error: {parse_err}")
+                log_print("  ... [truncated]")
+            log_print("  --- RAW MODEL OUTPUT END ---")
+            log_print(f"  ❌ JSON parse error: {parse_err}")
             return None
     except Exception as e:
-        print(f"  ❌ LLM analysis failed: {e}")
+        log_print(f"  ❌ LLM analysis failed: {e}")
         return None
+
+
+# Rate limiting for Brave Search API - simple wait time between calls
+BRAVE_API_RATE_LIMIT = float(os.getenv("BRAVE_API_RATE_LIMIT", "1.0"))
+
+
+def find_company_url(company_name: str) -> Optional[str]:
+    """
+    Find company website URL using Brave Search API.
+    Returns the most likely website URL for the company.
+    Waits BRAVE_API_RATE_LIMIT seconds before making the API call.
+    """
+    def _is_bad_domain(link: str) -> bool:
+        l = (link or "").lower()
+        # Prefer official sites; filter obvious directories/social/job boards
+        bad = [
+            "linkedin.com",
+            "facebook.com",
+            "twitter.com",
+            "x.com",
+            "crunchbase.com",
+            "wikipedia.org",
+            "glassdoor.com",
+            "indeed.com",
+            "yelp.com",
+            "pitchbook.com",
+            "zoominfo.com",
+            "apollo.io",
+        ]
+        return any(b in l for b in bad)
+
+    def _pick_first_good(links: List[str]) -> Optional[str]:
+        for link in links:
+            if not link:
+                continue
+            if _is_bad_domain(link):
+                continue
+            if link.startswith(("http://", "https://")):
+                return link
+        # fallback: first http(s)
+        for link in links:
+            if link and link.startswith(("http://", "https://")):
+                return link
+        return None
+
+    # Brave Search API
+    brave_api_key = os.getenv("BRAVE_SEARCH_API_KEY")
+    if not brave_api_key:
+        log_print(f"  ⚠️  No BRAVE_SEARCH_API_KEY found in environment")
+        log_print(f"  ❌ Could not find URL for {company_name} (Brave Search API key required)")
+        return None
+    
+    # Simple rate limiting: wait before each API call
+    log_print(f"  ⏳ Waiting {BRAVE_API_RATE_LIMIT}s before Brave API call...")
+    time.sleep(BRAVE_API_RATE_LIMIT)
+    
+    try:
+        search_url = "https://api.search.brave.com/res/v1/web/search"
+        headers = {
+            "X-Subscription-Token": brave_api_key,
+            "Accept": "application/json",
+        }
+        params = {
+            "q": f"{company_name} official website",
+            "count": 10,  # Get top 10 results
+        }
+        
+        resp = requests.get(search_url, headers=headers, params=params, timeout=8)
+        if resp.status_code == 200:
+            data = resp.json()
+            # Brave Search returns results in web.results array
+            web_results = data.get("web", {}).get("results", []) or []
+            links = [result.get("url", "") for result in web_results]
+            picked = _pick_first_good(links)
+            if picked:
+                log_print(f"  ✅ Found URL via Brave Search: {picked}")
+                return picked
+            else:
+                log_print(f"  ⚠️  Brave Search returned results but none passed filters")
+        else:
+            log_print(f"  ⚠️  Brave Search API returned status {resp.status_code}: {resp.text[:200]}")
+    except Exception as e:
+        log_print(f"  ⚠️  Brave Search API failed: {e}")
+    
+    log_print(f"  ❌ Could not find URL for {company_name}")
+    return None
 
 
 def extract_domain_from_url(url: str) -> str:
@@ -481,18 +585,12 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
             names = []
             for person in selected_people:
                 first_name = person.get("first_name", "").strip()
-                # Try to get full last name first, fallback to obfuscated if not available
-                last_name = person.get("last_name", "").strip()
                 last_name_obfuscated = person.get("last_name_obfuscated", "").strip()
-                email = person.get("email", "").strip()
                 title = person.get("title", "").strip()
                 
-                # Extract last initial from obfuscated last name (first character) if no full last name
+                # Extract last initial from obfuscated last name (first character)
                 last_initial = ""
-                if last_name:
-                    # Use full last name
-                    pass
-                elif last_name_obfuscated:
+                if last_name_obfuscated:
                     last_initial = last_name_obfuscated[0].upper()
                 
                 # Only process if we have at least a first name
@@ -500,17 +598,13 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
                     # Build Apollo_Contacts entry
                     contact = {
                         "first_name": first_name,
-                        "last_name": last_name if last_name else None,
-                        "last_initial": last_initial if not last_name else None,
-                        "email": email if email else None,
+                        "last_initial": last_initial,
                         "title": title if title else None
                     }
                     apollo_contacts.append(contact)
                     
-                    # Build legacy display name like "Carrie G." or "Carrie Smith" if full name available
-                    if last_name:
-                        names.append(f"{first_name} {last_name}")
-                    elif last_name_obfuscated:
+                    # Build legacy display name like "Carrie G."
+                    if last_name_obfuscated:
                         names.append(f"{first_name} {last_initial}.")
             
             # Store as JSON string in Apollo_Contacts field
@@ -565,16 +659,33 @@ def main():
     companies = read_companies_from_csv(csv_input)
     if args.limit and args.limit > 0:
         companies = companies[:args.limit]
-    print(f"Found {len(companies)} companies to process (limit={args.limit})")
+    log_print(f"Found {len(companies)} companies to process (limit={args.limit})")
+
+    # Look up URLs for companies that don't have them
+    companies_with_urls: List[Tuple[str, str]] = []
+    for company, url in companies:
+        if url:
+            companies_with_urls.append((company, url))
+        else:
+            log_print(f"\n🔍 Looking up URL for: {company}")
+            found_url = find_company_url(company)
+            if found_url:
+                companies_with_urls.append((company, found_url))
+            else:
+                log_print(f"  ⚠️  Skipping {company} - no URL found")
+    
+    if not companies_with_urls:
+        log_print("❌ No companies with valid URLs to process")
+        return
 
     os.makedirs(output_dir, exist_ok=True)
 
     results: List[Dict[str, Optional[str]]] = []
 
-    for i, (company, url) in enumerate(companies, 1):
-        print(f"\n[{i}/{len(companies)}] Processing: {company}")
-        print(f"  URL: {url}")
-        print(f"  Crawling website...")
+    for i, (company, url) in enumerate(companies_with_urls, 1):
+        log_print(f"\n[{i}/{len(companies)}] Processing: {company}")
+        log_print(f"  URL: {url}")
+        log_print(f"  Crawling website...")
         max_pages = args.max_pages
         max_depth = args.max_depth
         if args.crawl_all:
@@ -587,10 +698,10 @@ def main():
             request_delay=args.delay,
             render_js=bool(args.render_js),
         )
-        print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
+        log_print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
         
         if not pages_html:
-            print(f"  ❌ Failed to crawl any pages")
+            log_print(f"  ❌ Failed to crawl any pages")
             results.append(
                 {
                     "company": company,
@@ -604,10 +715,10 @@ def main():
             )
             continue
 
-        print(f"  Extracting information...")
+        log_print(f"  Extracting information...")
         heur = aggregate_extractions(pages_html)
         
-        print(f"  Running LLM analysis...")
+        log_print(f"  Running LLM analysis...")
         # Run LLM and Apollo in parallel to save time
         import concurrent.futures
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
@@ -626,18 +737,18 @@ def main():
             apollo_data = apollo_future.result()
         
         if llm:
-            print(f"  ✅ LLM analysis complete")
+            log_print(f"  ✅ LLM analysis complete")
         else:
-            print(f"  ⚠️  LLM analysis skipped (no API key or error)")
+            log_print(f"  ⚠️  LLM analysis skipped (no API key or error)")
         
         if apollo_data:
-            print(f"  ✅ Apollo data retrieved")
+            log_print(f"  ✅ Apollo data retrieved")
         else:
-            print(f"  ⚠️  Apollo data skipped (no API key or error)")
+            log_print(f"  ⚠️  Apollo data skipped (no API key or error)")
         results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data))
-        print(f"  ✅ Completed: {company}")
+        log_print(f"  ✅ Completed: {company}")
 
-    print(f"\n📝 Writing results...")
+    log_print(f"\n📝 Writing results...")
     # Write JSONL
     with open(out_jsonl, "w", encoding="utf-8") as jf:
         for rec in results:
@@ -665,9 +776,9 @@ def main():
                 rec.get("apollo_people_names"),
             ])
     
-    print(f"✅ All done! Results saved to:")
-    print(f"  - {out_jsonl}")
-    print(f"  - {out_csv}")
+    log_print(f"✅ All done! Results saved to:")
+    log_print(f"  - {out_jsonl}")
+    log_print(f"  - {out_csv}")
 
 
 if __name__ == "__main__":
