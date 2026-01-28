@@ -5,7 +5,6 @@ import dotenv from 'dotenv';
 import { connectDB } from './config/db.js';
 import authRoutes from './routes/authRoutes.js';
 import userRoutes from './routes/userRoutes.js';
-import assetRoutes from './routes/assetRoutes.js';
 import uploadRoutes from './routes/uploadRoutes.js';
 import targetRoutes from './routes/targetRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
@@ -37,7 +36,6 @@ app.get('/api/health', (req, res) => {
 // Routes
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
-app.use('/api/portfolio', assetRoutes);
 app.use('/api/users/:userId/uploads', uploadRoutes);
 app.use('/api/targets', targetRoutes);
 app.use('/api/dashboard', dashboardRoutes);

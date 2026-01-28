@@ -9,7 +9,7 @@ import {
   apiDeleteTarget 
 } from '../lib/targets.js';
 
-export const useTargetStore = create((set, get) => ({
+export const useTargetStore = create((set) => ({
   targets: [],
   pipelineTargets: [],
   topTargets: [],
