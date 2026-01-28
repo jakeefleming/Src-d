@@ -4,3 +4,16 @@ in_progress/venv/
 /dist
 /build
 /node_modules**/venv/
+/backend/node_modules
+/frontend/node_modules
+/frontend/dist
+/frontend/build
+/frontend/node_modules
+/frontend/dist
+/frontend/build
+/frontend/node_modules
+/frontend/dist
+/frontend/build
+/frontend/node_modules
+/in_progress/temp/
+/node_modules
