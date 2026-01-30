@@ -210,7 +210,14 @@ function UploadResults() {
                                   <span className="contact-title">{contact.title}</span>
                                 )}
                                 {contact.email && (
-                                  <span className="text-sm text-gray-600">{contact.email}</span>
+                                  <a href={`mailto:${contact.email}`} className="text-sm text-gray-600 hover:underline">
+                                    {contact.email}
+                                  </a>
+                                )}
+                                {contact.linkedin_url && (
+                                  <a href={contact.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-600 hover:underline">
+                                    LinkedIn
+                                  </a>
                                 )}
                               </div>
                             </div>

@@ -494,34 +494,185 @@ def extract_domain_from_url(url: str) -> str:
     return domain.lower()
 
 
-def fetch_apollo_people(domain: str) -> Optional[Dict]:
-    """Fetch people data from Apollo.io API for a given domain."""
+# Apollo: max people to enrich per company (enrichment consumes credits)
+APOLLO_MAX_ENRICH = int(os.getenv("APOLLO_MAX_ENRICH", "5"))
+APOLLO_ENRICH_DELAY = float(os.getenv("APOLLO_ENRICH_DELAY", "0.5"))
+
+
+def _apollo_headers(api_key: str) -> Dict[str, str]:
+    return {
+        "Cache-Control": "no-cache",
+        "Content-Type": "application/json",
+        "accept": "application/json",
+        "x-api-key": api_key,
+    }
+
+
+def apollo_search_people(domain: str, api_key: str) -> List[Dict]:
+    """
+    People API Search by organization domain.
+    Returns people where email_status is not 'unavailable'.
+    See: https://docs.apollo.io/reference/people-api-search
+    """
+    log_print(f"  [Apollo] People Search: domain={domain}")
+    try:
+        url = "https://api.apollo.io/api/v1/mixed_people/api_search"
+        body = {"q_organization_domains_list": [domain], "per_page": 25}
+        resp = requests.post(
+            url, headers=_apollo_headers(api_key), json=body, timeout=15
+        )
+        log_print(f"  [Apollo] People Search response status={resp.status_code}")
+        if resp.status_code != 200:
+            log_print(f"  ⚠️  Apollo People Search returned {resp.status_code}")
+            try:
+                log_print(f"  [Apollo] Response body (first 300 chars): {resp.text[:300]}")
+            except Exception:
+                pass
+            return []
+        data = resp.json()
+        people = data.get("people") or data.get("contacts") or []
+        if not people and isinstance(data.get("data"), list):
+            people = data["data"]
+        raw_count = len(people) if isinstance(people, list) else 0
+        log_print(f"  [Apollo] People Search: raw people count={raw_count}, top-level keys={list(data.keys())}")
+        # Filter: only include people where email is not unavailable
+        result = []
+        for p in people:
+            if not isinstance(p, dict):
+                continue
+            email_status = (p.get("email_status") or "").lower()
+            if email_status == "unavailable":
+                continue
+            result.append(p)
+        log_print(f"  [Apollo] After filtering email_status != 'unavailable': {len(result)} people")
+        if raw_count > 0 and len(result) == 0:
+            sample = people[0] if people else {}
+            log_print(f"  [Apollo] Sample person keys: {list(sample.keys())}, email_status={sample.get('email_status')}")
+        return result
+    except Exception as e:
+        log_print(f"  ⚠️  Apollo People Search failed: {e}")
+        return []
+
+
+def apollo_enrich_person(
+    api_key: str,
+    first_name: str,
+    last_name: str,
+    domain: str,
+    person_id: Optional[str] = None,
+) -> Optional[Dict]:
+    """
+    People Enrichment: get full name and email by id (preferred) or by first_name + last_name + domain.
+    See: https://docs.apollo.io/reference/people-enrichment
+    """
+    if person_id:
+        log_print(f"  [Apollo] Enrich by id={person_id!r}")
+    else:
+        log_print(f"  [Apollo] Enrich: first_name={first_name!r}, last_name={last_name!r}, domain={domain!r}")
+    try:
+        url = "https://api.apollo.io/api/v1/people/match"
+        if person_id:
+            body = {"id": person_id}
+        else:
+            body = {
+                "first_name": first_name,
+                "last_name": last_name,
+                "domain": domain,
+            }
+        resp = requests.post(
+            url, headers=_apollo_headers(api_key), json=body, timeout=15
+        )
+        log_print(f"  [Apollo] Enrich response status={resp.status_code}")
+        if resp.status_code != 200:
+            try:
+                log_print(f"  [Apollo] Enrich error body (first 300 chars): {resp.text[:300]}")
+            except Exception:
+                pass
+            return None
+        data = resp.json()
+        person = data.get("person")
+        if not person:
+            log_print(f"  [Apollo] Enrich: no 'person' in response, keys={list(data.keys())}")
+            try:
+                log_print(f"  [Apollo] Enrich response (first 400 chars): {json.dumps(data)[:400]}")
+            except Exception:
+                pass
+            return None
+        email = person.get("email") or ""
+        log_print(f"  [Apollo] Enrich OK: email={email[:50] + '...' if len(email) > 50 else email or '(none)'}")
+        return person
+    except Exception as e:
+        log_print(f"  [Apollo] Enrich exception: {e}")
+        return None
+
+
+def fetch_apollo_people(domain: str) -> Optional[List[Dict]]:
+    """
+    1) People API Search by organization domain (company URL).
+    2) Filter so email_status is not 'unavailable'.
+    3) People Enrichment to get email for each (up to APOLLO_MAX_ENRICH).
+    Returns a list of contact dicts: first_name, last_name, title, email, linkedin_url.
+    """
     api_key = os.getenv("APOLLO_API_KEY")
     if not api_key:
-        print(f"  ⚠️  No APOLLO_API_KEY found in environment")
+        log_print(f"  ⚠️  No APOLLO_API_KEY found in environment")
         return None
 
-    try:
-        url = f"https://api.apollo.io/api/v1/mixed_people/api_search?q_organization_domains_list[]={domain}"
-        headers = {
-            "Cache-Control": "no-cache",
-            "Content-Type": "application/json",
-            "accept": "application/json",
-            "x-api-key": api_key,
-        }
-        
-        resp = requests.post(url, headers=headers, timeout=5)  # Reduced from 15s to 5s for faster processing
-        if resp.status_code == 200:
-            return resp.json()
+    log_print(f"  [Apollo] Starting fetch for domain={domain} (max_enrich={APOLLO_MAX_ENRICH})")
+    people = apollo_search_people(domain, api_key)
+    if not people:
+        log_print(f"  ⚠️  Apollo: no people with available email status for {domain}")
+        return None
+
+    log_print(f"  [Apollo] Enriching up to {APOLLO_MAX_ENRICH} people (delay={APOLLO_ENRICH_DELAY}s between calls)")
+    contacts: List[Dict[str, Optional[str]]] = []
+    seen = set()
+    for i, p in enumerate(people[: APOLLO_MAX_ENRICH * 2]):
+        if len(contacts) >= APOLLO_MAX_ENRICH:
+            break
+        first = (p.get("first_name") or "").strip()
+        if not first and p.get("name"):
+            parts = (p.get("name") or "").strip().split()
+            first = parts[0] if parts else ""
+        last = (p.get("last_name") or p.get("last_name_obfuscated") or "").strip()
+        title = (p.get("title") or "").strip()
+        key = (first.lower(), last.lower())
+        if key in seen or not first:
+            log_print(f"  [Apollo] Skip person (duplicate or no first name): first={first!r}, last={last!r}")
+            continue
+        seen.add(key)
+        person_id = (p.get("id") or "").strip() or None
+        log_print(f"  [Apollo] Enriching person {len(contacts) + 1}/{APOLLO_MAX_ENRICH}: {first} {last}")
+        time.sleep(APOLLO_ENRICH_DELAY)
+        enriched = apollo_enrich_person(api_key, first, last, domain, person_id=person_id)
+        # Use enriched person for full name and email when available (search often has obfuscated last_name only)
+        if enriched:
+            first = (enriched.get("first_name") or first or "").strip()
+            last = (enriched.get("last_name") or last or "").strip()
+            title = (enriched.get("title") or title or "").strip()
+            email = (enriched.get("email") or "").strip() or None
+            linkedin_url = (enriched.get("linkedin_url") or "").strip() or None
         else:
-            print(f"  ⚠️  Apollo API returned status {resp.status_code}")
-            return None
-    except Exception as e:
-        print(f"  ⚠️  Apollo API request failed: {e}")
+            email = None
+            linkedin_url = None
+        contact = {
+            "first_name": first or None,
+            "last_name": last or None,
+            "last_initial": (last[0].upper() if last else None),
+            "title": title or None,
+            "email": email,
+            "linkedin_url": linkedin_url,
+        }
+        contacts.append(contact)
+
+    if not contacts:
+        log_print(f"  [Apollo] No contacts built for {domain}")
         return None
+    log_print(f"  ✅ Apollo: {len(contacts)} contact(s) for {domain}")
+    return contacts
 
 
-def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str], apollo_data: Optional[Dict] = None) -> Dict[str, Optional[str]]:
+def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str], apollo_data: Optional[List[Dict]] = None) -> Dict[str, Optional[str]]:
     result: Dict[str, Optional[str]] = {
         "company": company,
         "url": url,
@@ -563,59 +714,43 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         result["location"] = llm.get("location") or result["location"]
         result["sources"] = "heuristics+llm"
 
-    # Parse Apollo data if available
-    if apollo_data:
+    # Apollo data is now a list of contact dicts (first_name, last_name, title, email, linkedin_url)
+    if apollo_data and isinstance(apollo_data, list):
         try:
-            # Extract people from Apollo response
-            people = apollo_data.get("people", [])
-            if not people:
-                # Try alternative structure
-                people = apollo_data.get("data", {}).get("people", [])
-            
-            # Filter to only include people with email information (if available)
-            people_with_email = [p for p in people if p.get("has_email") is True]
-            if people_with_email:
-                selected_people = people_with_email
-            else:
-                # Fallback: take the top two people even if no email info
-                selected_people = people[:2]
-            
-            # Build Apollo_Contacts array and legacy names in a single loop
             apollo_contacts = []
             names = []
-            for person in selected_people:
-                first_name = person.get("first_name", "").strip()
-                last_name_obfuscated = person.get("last_name_obfuscated", "").strip()
-                title = person.get("title", "").strip()
-                
-                # Extract last initial from obfuscated last name (first character)
-                last_initial = ""
-                if last_name_obfuscated:
-                    last_initial = last_name_obfuscated[0].upper()
-                
-                # Only process if we have at least a first name
-                if first_name:
-                    # Build Apollo_Contacts entry
-                    contact = {
-                        "first_name": first_name,
-                        "last_initial": last_initial,
-                        "title": title if title else None
-                    }
-                    apollo_contacts.append(contact)
-                    
-                    # Build legacy display name like "Carrie G."
-                    if last_name_obfuscated:
-                        names.append(f"{first_name} {last_initial}.")
-            
-            # Store as JSON string in Apollo_Contacts field
+            for c in apollo_data:
+                if not isinstance(c, dict):
+                    continue
+                first_name = (c.get("first_name") or "").strip()
+                if not first_name:
+                    continue
+                last_name = (c.get("last_name") or "").strip()
+                last_initial = (c.get("last_initial") or (last_name[0].upper() if last_name else None))
+                title = (c.get("title") or "").strip() or None
+                email = (c.get("email") or "").strip() or None
+                linkedin_url = (c.get("linkedin_url") or "").strip() or None
+                contact = {
+                    "first_name": first_name,
+                    "last_name": last_name or None,
+                    "last_initial": last_initial,
+                    "title": title,
+                    "email": email,
+                    "linkedin_url": linkedin_url,
+                }
+                apollo_contacts.append(contact)
+                if last_name:
+                    names.append(f"{first_name} {last_name}")
+                elif last_initial:
+                    names.append(f"{first_name} {last_initial}.")
+                else:
+                    names.append(first_name)
             if apollo_contacts:
                 result["Apollo_Contacts"] = json.dumps(apollo_contacts, ensure_ascii=False)
-            
-            # Keep legacy field for backward compatibility
             if names:
-                result["apollo_people_names"] = "; ".join(names[:50])  # Limit to 50 people
+                result["apollo_people_names"] = "; ".join(names[:50])
         except Exception as e:
-            print(f"  ⚠️  Error parsing Apollo data: {e}")
+            log_print(f"  ⚠️  Error parsing Apollo contacts: {e}")
 
     return result
 
