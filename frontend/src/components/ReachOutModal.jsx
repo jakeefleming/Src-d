@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Button from './Button';
 import { apiGenerateOutreach, apiMarkOutreachSent, apiGetDraft, apiSaveDraft } from '../lib/outreach.js';
+import { apiSendEmail, apiGetGmailStatus } from '../lib/gmail.js';
 import { useUserStore } from '../stores/userStore.js';
 
 function formatRange(min, max) {
@@ -60,6 +61,10 @@ export default function ReachOutModal({
   const [sentAt, setSentAt] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [loadingDraft, setLoadingDraft] = useState(false);
+  const [gmailConnected, setGmailConnected] = useState(false);
+  const [manualEmail, setManualEmail] = useState('');
+  const [showSendEmailDialog, setShowSendEmailDialog] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
 
   const selectedContact = useMemo(() => {
     const match = contacts.find((c) => c.id === selectedContactId);
@@ -94,6 +99,22 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
     }
   }, [open, companyId, selectedContactId]);
 
+  // Load Gmail status when modal opens
+  useEffect(() => {
+    if (open) {
+      loadGmailStatus();
+    }
+  }, [open]);
+
+  // Set manual email when contact changes
+  useEffect(() => {
+    if (selectedContact?.email) {
+      setManualEmail(selectedContact.email);
+    } else {
+      setManualEmail('');
+    }
+  }, [selectedContact]);
+
   // Reset state when modal opens
   useEffect(() => {
     if (open) {
@@ -113,6 +134,16 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
       setSentAt(`${year}-${month}-${day}T${hours}:${minutes}`);
     }
   }, [open, defaultContactId, contacts]);
+
+  async function loadGmailStatus() {
+    try {
+      const status = await apiGetGmailStatus();
+      setGmailConnected(status.connected);
+    } catch (err) {
+      console.error('Failed to load Gmail status:', err);
+      setGmailConnected(false);
+    }
+  }
 
   async function loadDraft(contactId) {
     if (!companyId || !contactId) return;
@@ -253,6 +284,85 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
     }
     setError('');
     setShowMarkSentDialog(true);
+  }
+
+  function handleOpenSendEmailDialog() {
+    if (!subject || !body) {
+      setError('Please generate or enter email content before sending.');
+      return;
+    }
+    
+    const emailToUse = manualEmail.trim();
+    if (!emailToUse) {
+      setError('Please enter a recipient email address.');
+      return;
+    }
+
+    // Validate email format
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(emailToUse)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+
+    setError('');
+    setShowSendEmailDialog(true);
+  }
+
+  async function handleSendEmail() {
+    const emailToUse = manualEmail.trim();
+    if (!emailToUse || !subject || !body) {
+      setError('Email, subject, and body are required.');
+      return;
+    }
+
+    setSendingEmail(true);
+    setError('');
+    try {
+      // Send email via Gmail API
+      await apiSendEmail({
+        to: emailToUse,
+        subject,
+        body,
+      });
+
+      // Mark as sent in the system
+      if (companyId && selectedContact?.id) {
+        try {
+          await apiMarkOutreachSent({
+            companyId,
+            contactId: selectedContact.id,
+            sentAt: new Date().toISOString(),
+            subject,
+            body,
+          });
+        } catch (err) {
+          console.error('Failed to mark as sent:', err);
+          // Don't fail the whole operation if marking fails
+        }
+      }
+
+      setSuccessMessage('Email sent successfully!');
+      setShowSendEmailDialog(false);
+      
+      // Call callback to refresh outreach data
+      if (onOutreachSent) {
+        await onOutreachSent();
+      }
+      
+      setTimeout(() => {
+        onClose();
+      }, 2000);
+    } catch (err) {
+      console.error('Failed to send email:', err);
+      if (err.message?.includes('Gmail not connected')) {
+        setError('Gmail not connected. Please connect your Gmail account in your profile settings.');
+      } else {
+        setError(err.message || 'Failed to send email. Please try again.');
+      }
+    } finally {
+      setSendingEmail(false);
+    }
   }
 
   async function handleMarkSent() {
@@ -519,6 +629,26 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     </div>
                   )}
 
+                  {/* Email Input */}
+                  <div className="mb-4">
+                    <label className="block text-base font-medium text-gray-700 mb-2">
+                      Recipient Email <span className="text-red-500">*</span>
+                    </label>
+                    <input
+                      type="email"
+                      value={manualEmail}
+                      onChange={(e) => setManualEmail(e.target.value)}
+                      className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                      placeholder="Enter recipient email address"
+                      required
+                    />
+                    {!selectedContact?.email && (
+                      <p className="text-xs text-gray-500 mt-1">
+                        No email found for this contact. Please enter manually.
+                      </p>
+                    )}
+                  </div>
+
                   {/* Subject */}
                   <div className="mb-4">
                     <label className="block text-base font-medium text-gray-700 mb-2">Subject</label>
@@ -554,6 +684,35 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                       placeholder="Email body"
                     />
                   </div>
+
+                  {/* Send Email Confirmation Dialog */}
+                  {showSendEmailDialog && (
+                    <div className="border border-blue-200 rounded-lg p-4 bg-blue-50 mb-4">
+                      <h5 className="font-semibold text-gray-900 mb-2">Confirm Send Email</h5>
+                      <div className="text-sm text-gray-700 mb-4 space-y-1">
+                        <p><span className="font-medium">To:</span> {manualEmail}</p>
+                        <p><span className="font-medium">Subject:</span> {subject}</p>
+                      </div>
+                      <p className="text-sm text-gray-600 mb-4">
+                        Are you sure you want to send this email? This action cannot be undone.
+                      </p>
+                      <div className="flex items-center gap-3">
+                        <Button
+                          variant="secondary"
+                          onClick={() => setShowSendEmailDialog(false)}
+                          disabled={sendingEmail}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          onClick={handleSendEmail}
+                          disabled={sendingEmail}
+                        >
+                          {sendingEmail ? 'Sending...' : 'Send Email'}
+                        </Button>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Mark as Sent Dialog */}
                   {showMarkSentDialog && (
@@ -609,27 +768,41 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
             )}
 
             {/* Action Buttons */}
-            <div className="flex items-center justify-between pt-4 border-t border-gray-200">
-              <Button variant="secondary" onClick={onClose}>
+            <div className="flex items-center justify-between pt-4 border-t border-gray-200 gap-3">
+              <Button variant="secondary" onClick={onClose} className="flex-shrink-0">
                 Cancel
               </Button>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2 flex-wrap">
                 {(subject || body) && (
                   <>
                     <Button
                       variant="secondary"
                       onClick={handleCopy}
                       disabled={!subject && !body}
+                      className="flex-shrink-0 whitespace-nowrap"
                     >
-                      Copy to clipboard
+                      Copy
+                    </Button>
+                    <Button
+                      onClick={gmailConnected ? handleOpenSendEmailDialog : () => {
+                        setError('Please connect your Gmail account in your profile settings to send emails.');
+                        onClose();
+                        window.location.href = '/investor-profile';
+                      }}
+                      disabled={!subject || !body || !manualEmail.trim() || sendingEmail || showSendEmailDialog}
+                      title={!gmailConnected ? 'Connect Gmail to send emails' : 'Send email via Gmail'}
+                      className="flex-shrink-0 whitespace-nowrap"
+                    >
+                      {gmailConnected ? 'Send' : 'Send (Connect)'}
                     </Button>
                     {companyId && (
                       <Button
                         variant="secondary"
                         onClick={handleOpenMarkSentDialog}
-                        disabled={!subject && !body || markingSent || showMarkSentDialog}
+                        disabled={!subject && !body || markingSent || showMarkSentDialog || sendingEmail}
+                        className="flex-shrink-0 whitespace-nowrap"
                       >
-                        Mark as Sent
+                        Mark Sent
                       </Button>
                     )}
                   </>
@@ -637,6 +810,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                 <Button
                   onClick={() => handleGenerate(selectedContact?.id)}
                   disabled={loading || contacts.length === 0}
+                  className="flex-shrink-0 whitespace-nowrap"
                 >
                   {loading ? (
                     <span className="flex items-center gap-2">
@@ -647,7 +821,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                       {subject || body ? 'Regenerating...' : 'Generating...'}
                     </span>
                   ) : (
-                    subject || body ? 'Regenerate' : 'Generate Email'
+                    subject || body ? 'Regenerate' : 'Generate'
                   )}
                 </Button>
               </div>

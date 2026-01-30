@@ -4,11 +4,14 @@ import Button from '../components/Button';
 import './InvestorProfile.css';
 import { useUserStore } from '../stores/userStore';
 import { useAuthStore } from '../stores/authStore';
+import { apiGetGmailAuthUrl, apiGetGmailStatus, apiDisconnectGmail } from '../lib/gmail.js';
 
 function InvestorProfile() {
   const { user, loading, error, isEditing, setEditing, loadUser, updateLocal, addToArray, removeFromArray, saveUser } = useUserStore();
   const { user: authUser } = useAuthStore();
   const [newIndustry, setNewIndustry] = useState('');
+  const [gmailStatus, setGmailStatus] = useState({ connected: false, email: null, loading: true });
+  const [connectingGmail, setConnectingGmail] = useState(false);
 
   useEffect(() => {
     // Always load user from API to get latest data
@@ -28,6 +31,65 @@ function InvestorProfile() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Only run on mount
+
+  // Load Gmail status
+  useEffect(() => {
+    loadGmailStatus();
+    
+    // Check for OAuth callback parameters
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('gmail_connected') === 'true') {
+      loadGmailStatus();
+      // Clean up URL
+      window.history.replaceState({}, '', '/investor-profile');
+    }
+    if (params.get('gmail_error')) {
+      const error = params.get('gmail_error');
+      alert(`Gmail connection failed: ${error}`);
+      window.history.replaceState({}, '', '/investor-profile');
+    }
+  }, []);
+
+  async function loadGmailStatus() {
+    try {
+      setGmailStatus(prev => ({ ...prev, loading: true }));
+      const status = await apiGetGmailStatus();
+      setGmailStatus({
+        connected: status.connected,
+        email: status.email,
+        loading: false,
+      });
+    } catch (err) {
+      console.error('Failed to load Gmail status:', err);
+      setGmailStatus({ connected: false, email: null, loading: false });
+    }
+  }
+
+  async function handleConnectGmail() {
+    try {
+      setConnectingGmail(true);
+      const { authUrl } = await apiGetGmailAuthUrl();
+      window.location.href = authUrl;
+    } catch (err) {
+      console.error('Failed to get Gmail auth URL:', err);
+      alert('Failed to connect Gmail. Please try again.');
+      setConnectingGmail(false);
+    }
+  }
+
+  async function handleDisconnectGmail() {
+    if (!confirm('Are you sure you want to disconnect your Gmail account?')) {
+      return;
+    }
+    try {
+      await apiDisconnectGmail();
+      await loadGmailStatus();
+      alert('Gmail disconnected successfully');
+    } catch (err) {
+      console.error('Failed to disconnect Gmail:', err);
+      alert('Failed to disconnect Gmail. Please try again.');
+    }
+  }
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -216,6 +278,44 @@ function InvestorProfile() {
                 ) : (
                   <div className="form-display-value">
                     {user?.totalCapital ? formatMillions(parseMillions(user.totalCapital)) : 'Not specified'}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="profile-section">
+              <h2 className="section-title">Email Integration</h2>
+              
+              <div className="form-group">
+                <label className="form-label">Gmail Connection</label>
+                {gmailStatus.loading ? (
+                  <p className="text-gray-500">Loading...</p>
+                ) : gmailStatus.connected ? (
+                  <div className="flex items-center justify-between p-4 bg-green-50 border border-green-200 rounded-lg">
+                    <div>
+                      <p className="font-medium text-green-900">Connected to Gmail</p>
+                      <p className="text-sm text-green-700">{gmailStatus.email}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={handleDisconnectGmail}
+                    >
+                      Disconnect
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg">
+                    <p className="text-gray-700 mb-3">
+                      Connect your Gmail account to send outreach emails directly from the app.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={handleConnectGmail}
+                      disabled={connectingGmail}
+                    >
+                      {connectingGmail ? 'Connecting...' : 'Connect Gmail'}
+                    </Button>
                   </div>
                 )}
               </div>
