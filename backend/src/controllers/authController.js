@@ -2,6 +2,7 @@ import User from '../models/User.js';
 import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { sendPasswordResetEmail } from '../utils/emailService.js';
+import { getAuthUrl, verifyState, getUserInfoFromCode } from '../utils/googleAuthService.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
@@ -156,3 +157,87 @@ export async function resetPassword(req, res, next) {
   }
 }
 
+/**
+ * Get Google Sign-In OAuth URL
+ */
+export async function getGoogleSignInUrl(req, res, next) {
+  try {
+    const { url, state } = getAuthUrl();
+    res.json({ authUrl: url, state });
+  } catch (error) {
+    console.error('Failed to generate Google Sign-In URL:', error);
+    // Return a proper error response instead of passing to error handler
+    res.status(500).json({ 
+      message: error.message || 'Failed to generate Google Sign-In URL',
+      error: 'Google OAuth credentials not configured. Please check your .env file.'
+    });
+  }
+}
+
+/**
+ * Handle Google Sign-In OAuth callback
+ */
+export async function handleGoogleSignInCallback(req, res, next) {
+  try {
+    const { code, state } = req.query;
+    
+    if (!code) {
+      return res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=no_code`);
+    }
+
+    // Verify state
+    const stateData = verifyState(state);
+    if (!stateData) {
+      return res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=invalid_state`);
+    }
+
+    // Get user info from Google (includes tokens for Gmail)
+    const googleUser = await getUserInfoFromCode(code);
+    
+    // Find or create user
+    let user = await User.findOne({ 
+      $or: [
+        { googleId: googleUser.googleId },
+        { email: googleUser.email }
+      ]
+    });
+
+    if (user) {
+      // User exists - update Google ID and Gmail tokens if not set
+      if (!user.googleId) {
+        user.googleId = googleUser.googleId;
+      }
+      // Update Gmail tokens if we got them from sign-in
+      if (googleUser.accessToken && googleUser.refreshToken) {
+        user.gmailAccessToken = googleUser.accessToken;
+        user.gmailRefreshToken = googleUser.refreshToken;
+        user.gmailTokenExpiresAt = googleUser.expiresAt;
+        user.gmailEmail = googleUser.email;
+      }
+      await user.save();
+    } else {
+      // Create new user with Google account and Gmail tokens
+      user = await User.create({
+        email: googleUser.email,
+        googleId: googleUser.googleId,
+        companyName: googleUser.name || '',
+        // Store Gmail tokens if we got them
+        gmailAccessToken: googleUser.accessToken || null,
+        gmailRefreshToken: googleUser.refreshToken || null,
+        gmailTokenExpiresAt: googleUser.expiresAt || null,
+        gmailEmail: googleUser.email || null,
+        // Password not required for Google-authenticated users
+      });
+    }
+
+    // Generate JWT token
+    const token = generateToken(user._id);
+    
+    // Redirect to frontend with token
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    res.redirect(`${frontendUrl}/auth/callback?token=${token}&user=${encodeURIComponent(JSON.stringify(user.toJSON()))}`);
+  } catch (error) {
+    console.error('Google Sign-In callback failed:', error);
+    res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=signin_failed`);
+  }
+}

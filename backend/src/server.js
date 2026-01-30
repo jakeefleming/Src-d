@@ -31,6 +31,7 @@ import targetRoutes from './routes/targetRoutes.js';
 import dashboardRoutes from './routes/dashboardRoutes.js';
 import csvProcessorRoutes from './routes/csvProcessorRoutes.js';
 import outreachRoutes from './routes/outreachRoutes.js';
+import gmailRoutes from './routes/gmailRoutes.js';
 
 const app = express();
 
@@ -60,6 +61,7 @@ app.use('/api/targets', targetRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/process-csv', csvProcessorRoutes);
 app.use('/api/outreach', outreachRoutes);
+app.use('/api/auth/gmail', gmailRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;
@@ -67,6 +69,23 @@ const PORT = process.env.PORT || 4000;
 async function start() {
   try {
     await connectDB();
+    
+    // Check Google OAuth configuration on startup
+    const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();
+    const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
+    const hasGoogleClientId = !!googleClientId && googleClientId.length > 0;
+    const hasGoogleClientSecret = !!googleClientSecret && googleClientSecret.length > 0;
+    
+    if (!hasGoogleClientId || !hasGoogleClientSecret) {
+      console.warn('⚠️  WARNING: Google OAuth credentials not configured!');
+      console.warn('   GOOGLE_CLIENT_ID:', hasGoogleClientId ? '✓ Set' : `✗ Missing or empty (value: "${googleClientId || 'undefined'}")`);
+      console.warn('   GOOGLE_CLIENT_SECRET:', hasGoogleClientSecret ? '✓ Set' : `✗ Missing or empty (value: "${googleClientSecret ? '***' : 'undefined'}")`);
+      console.warn('   Google Sign-In and Gmail features will not work until these are configured.');
+      console.warn('   Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your .env file with actual values.');
+    } else {
+      console.log('✓ Google OAuth credentials configured');
+    }
+    
     app.listen(PORT, () => console.log(`API server running on http://localhost:${PORT}`));
   } catch (err) {
     console.error('Failed to start server', err);
