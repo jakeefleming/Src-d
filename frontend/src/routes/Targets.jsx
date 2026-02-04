@@ -4,6 +4,12 @@ import Button from '../components/Button';
 import { useTargetStore } from '../stores/targetStore';
 import { Link } from 'react-router-dom';
 
+function getScore(c) {
+  const raw = c?.score ?? c?.scrapedData?.score ?? c?.scrapedData?.fit_score ?? 0;
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(num) ? Math.round(Math.max(0, Math.min(100, num))) : 0;
+}
+
 function Carousel({ items }) {
   const [index, setIndex] = useState(0);
 
@@ -62,8 +68,8 @@ function Carousel({ items }) {
           <span className="text-gray-400">•</span>
           <span className="text-sm text-gray-600">{current.location || 'N/A'}</span>
         </div>
-        <span className="inline-block bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-medium mb-4">
-          Fit Score: {current.score || 0}%
+        <span className="inline-flex items-center justify-center min-w-[4rem] bg-emerald-50 text-emerald-800 border-2 border-emerald-400 text-base font-bold px-4 py-2 rounded-lg mb-4">
+          Fit: {getScore(current)}%
         </span>
         {current.description && (
           <p className="mt-4 text-gray-700 text-sm leading-relaxed max-w-2xl mx-auto">{current.description}</p>
@@ -92,19 +98,23 @@ function Carousel({ items }) {
 }
 
 function ScoreBadge({ score }) {
-  const color = score >= 90 ? 'bg-green-100 text-green-800' : score >= 80 ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-800';
+  const val = Math.round(Math.max(0, Math.min(100, score ?? 0)));
+  const color = val >= 90 ? 'bg-emerald-50 text-emerald-800 border-emerald-400' : val >= 70 ? 'bg-amber-50 text-amber-800 border-amber-400' : 'bg-slate-100 text-slate-700 border-slate-300';
   return (
-    <span className={`inline-block ${color} text-xs font-semibold px-2 py-1 rounded-full`}>Fit Score: {score}%</span>
+    <span className={`inline-flex items-center gap-1 min-w-[4rem] justify-center ${color} text-sm font-bold px-3 py-1.5 rounded-lg border-2`}>
+      Fit: {val}%
+    </span>
   );
 }
 
 function Targets() {
-  const { topTargets, loading, loadTopTargets, moveToPipeline, deleteTarget } = useTargetStore();
+  const { topTargets, loading, loadTopTargets, moveToPipeline, deleteTarget, rescoreTargets } = useTargetStore();
   const [industry, setIndustry] = useState('All');
   const [geo, setGeo] = useState('All');
   const [sortBy, setSortBy] = useState('Fit Score');
   const [movingId, setMovingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  const [rescoring, setRescoring] = useState(false);
 
   useEffect(() => {
     loadTopTargets().catch((error) => {
@@ -121,6 +131,18 @@ function Targets() {
       alert('Failed to move target to pipeline. Please try again.');
     } finally {
       setMovingId(null);
+    }
+  };
+
+  const handleRescore = async () => {
+    setRescoring(true);
+    try {
+      const result = await rescoreTargets();
+      alert(result?.updated != null ? `Updated ${result.updated} of ${result.total} target scores.` : (result?.message || 'Re-scored.'));
+    } catch (err) {
+      alert(err.message || 'Re-score failed. Add a thesis in Dashboard first.');
+    } finally {
+      setRescoring(false);
     }
   };
 
@@ -142,7 +164,7 @@ function Targets() {
   const featured = useMemo(() => {
     return topTargets
       .filter(c => c && c.featured) // Filter out null/undefined and check featured
-      .sort((a,b) => (b.score || 0) - (a.score || 0))
+      .sort((a,b) => getScore(b) - getScore(a))
       .slice(0, 3);
   }, [topTargets]);
 
@@ -171,7 +193,7 @@ function Targets() {
           return cLocation === geo;
         });
         if (sortBy === 'Fit Score') {
-          list.sort((a,b) => (b.score || 0) - (a.score || 0));
+          list.sort((a,b) => getScore(b) - getScore(a));
         } else if (sortBy === 'Industry') {
           list.sort((a,b) => {
             const aIndustry = (a.industry || a.scrapedData?.industry || a.scrapedData?.sector || '').toLowerCase();
@@ -200,6 +222,11 @@ function Targets() {
             <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">Top Targets</h1>
             <p className="text-gray-600 mt-1">AI-identified firms that match your thesis</p>
           </div>
+          {topTargets.length > 0 && (
+            <Button variant="secondary" onClick={handleRescore} disabled={rescoring}>
+              {rescoring ? 'Scoring...' : 'Re-score with Thesis'}
+            </Button>
+          )}
         </div>
 
         {/* Carousel */}
@@ -282,7 +309,7 @@ function Targets() {
                     <p>Location: {company.location || company.scrapedData?.location || company.scrapedData?.city || 'N/A'}</p>
                   </div>
                   <div className="mt-3 flex items-center justify-between">
-                    <ScoreBadge score={company.score || 0} />
+                    <ScoreBadge score={getScore(company)} />
                     <Button 
                       variant="secondary"
                       className="text-sm"

@@ -6,10 +6,11 @@ import {
   apiCreateTarget, 
   apiUpdateTarget, 
   apiMoveTargetToPipeline,
-  apiDeleteTarget 
+  apiDeleteTarget,
+  apiRescoreTargets,
 } from '../lib/targets.js';
 
-export const useTargetStore = create((set) => ({
+export const useTargetStore = create((set, get) => ({
   targets: [],
   pipelineTargets: [],
   topTargets: [],
@@ -145,6 +146,18 @@ export const useTargetStore = create((set) => ({
       return updated;
     } catch (err) {
       const message = err.message || 'Failed to move target to pipeline';
+      set({ error: message });
+      throw err;
+    }
+  },
+
+  async rescoreTargets() {
+    try {
+      const result = await apiRescoreTargets();
+      await get().loadTopTargets();
+      return result;
+    } catch (err) {
+      const message = err.message || 'Re-score failed';
       set({ error: message });
       throw err;
     }

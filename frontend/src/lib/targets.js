@@ -15,6 +15,11 @@ export async function apiListTopTargets() {
   return httpGet('/api/targets/top');
 }
 
+// Re-run thesis-based scoring for top targets
+export async function apiRescoreTargets() {
+  return httpPost('/api/targets/rescore');
+}
+
 // Create a new target
 export async function apiCreateTarget(payload) {
   return httpPost('/api/targets', payload);
