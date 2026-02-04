@@ -1,20 +1,133 @@
 import { spawn } from 'child_process';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { access } from 'fs/promises';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const REPO_ROOT = join(__dirname, '../../..');
 const SCORING_SCRIPT = join(REPO_ROOT, 'algorithm/scoring.py');
+const SCORING_REQUIREMENTS = join(REPO_ROOT, 'algorithm/requirements.txt');
+
+// Use the same venv as pythonService.js
+const VENV_DIR = join(REPO_ROOT, 'in_progress/venv');
+const VENV_PYTHON = join(VENV_DIR, 'bin', 'python3');
+const VENV_PIP = join(VENV_DIR, 'bin', 'pip');
+
+let dependencyInstallPromise = null;
+
+/**
+ * Ensure venv exists and scoring dependencies are installed
+ */
+async function ensureScoringDependencies() {
+  if (dependencyInstallPromise) {
+    return dependencyInstallPromise;
+  }
+
+  // Check if venv python exists
+  let venvExists = false;
+  try {
+    await access(VENV_PYTHON);
+    venvExists = true;
+
+    // Check if scoring dependencies are installed
+    const checkProcess = spawn(VENV_PYTHON, [
+      '-c',
+      'import pandas; import numpy; import sklearn'
+    ], {
+      stdio: 'pipe',
+      env: { ...process.env },
+    });
+
+    const checkPromise = new Promise((resolve) => {
+      checkProcess.on('close', (code) => resolve(code === 0));
+      checkProcess.on('error', () => resolve(false));
+    });
+
+    const areInstalled = await checkPromise;
+    if (areInstalled) {
+      console.log('Scoring dependencies already installed in virtual environment');
+      return Promise.resolve();
+    }
+  } catch {
+    venvExists = false;
+  }
+
+  // Create venv if it doesn't exist
+  if (!venvExists) {
+    console.log('Creating Python virtual environment for scoring...');
+    const venvProcess = spawn('python3', ['-m', 'venv', VENV_DIR], {
+      cwd: REPO_ROOT,
+      env: { ...process.env },
+    });
+
+    await new Promise((resolve, reject) => {
+      venvProcess.on('close', (code) => {
+        if (code !== 0) {
+          reject(new Error(`Failed to create virtual environment (exit code ${code})`));
+          return;
+        }
+        resolve();
+      });
+      venvProcess.on('error', (error) => {
+        reject(new Error(`Failed to start venv creation: ${error.message}`));
+      });
+    });
+  }
+
+  // Install scoring dependencies
+  dependencyInstallPromise = new Promise((resolve, reject) => {
+    console.log('Installing scoring dependencies (pandas, numpy, scikit-learn)...');
+    const installer = spawn(VENV_PIP, [
+      'install',
+      '-r',
+      SCORING_REQUIREMENTS,
+    ], {
+      cwd: join(REPO_ROOT, 'algorithm'),
+      env: { ...process.env },
+    });
+
+    let stderr = '';
+
+    installer.stdout.on('data', (data) => {
+      process.stdout.write(data.toString());
+    });
+
+    installer.stderr.on('data', (data) => {
+      stderr += data.toString();
+      process.stderr.write(data.toString());
+    });
+
+    installer.on('close', (code) => {
+      if (code !== 0) {
+        dependencyInstallPromise = null;
+        reject(new Error(`Failed to install scoring dependencies (exit code ${code}): ${stderr}`));
+        return;
+      }
+      console.log('Scoring dependencies installed successfully');
+      resolve();
+    });
+
+    installer.on('error', (error) => {
+      dependencyInstallPromise = null;
+      reject(new Error(`Failed to start pip process: ${error.message}`));
+    });
+  });
+
+  return dependencyInstallPromise;
+}
 
 /**
  * Run thesis-company scoring algorithm
- * Uses system python3. Install deps with: pip install -r algorithm/requirements.txt
+ * Automatically sets up venv and installs dependencies if needed.
  * @param {string} thesisCsv - CSV string (header + one thesis row)
  * @param {Array<Object>} companies - Array of company objects with name, industry, description, etc.
  * @returns {Promise<Object>} { scores: { "CompanyName": 85, ... } }
  */
 export async function runScoring(thesisCsv, companies) {
+  // Ensure dependencies are installed before running
+  await ensureScoringDependencies();
+
   const input = JSON.stringify({
     thesis_csv: thesisCsv,
     companies: companies.map((c) => ({
@@ -39,13 +152,29 @@ export async function runScoring(thesisCsv, companies) {
   });
 
   return new Promise((resolve, reject) => {
-    const proc = spawn('python3', [SCORING_SCRIPT], {
+    const proc = spawn(VENV_PYTHON, [SCORING_SCRIPT], {
       cwd: join(REPO_ROOT, 'algorithm'),
       env: { ...process.env, PYTHONUNBUFFERED: '1' },
     });
 
     let stdout = '';
     let stderr = '';
+    let rejected = false;
+
+    const doReject = (err) => {
+      if (rejected) return;
+      rejected = true;
+      reject(err);
+    };
+
+    // Handle stdin errors (EPIPE if Python crashes before reading)
+    proc.stdin.on('error', (err) => {
+      if (err.code === 'EPIPE') {
+        // Python process died before reading stdin - wait for 'close' to get the real error
+        return;
+      }
+      doReject(new Error(`Failed to write to scoring process: ${err.message}`));
+    });
 
     proc.stdin.write(input);
     proc.stdin.end();
@@ -55,21 +184,24 @@ export async function runScoring(thesisCsv, companies) {
 
     proc.on('close', (code) => {
       if (code !== 0) {
-        reject(new Error(`Scoring script failed (${code}): ${stderr || stdout}`));
+        const hint = stderr.includes('ModuleNotFoundError') || stderr.includes('No module named')
+          ? '\n\nTry deleting in_progress/venv and retrying to reinstall dependencies.'
+          : '';
+        doReject(new Error(`Scoring script failed (${code}): ${stderr || stdout}${hint}`));
         return;
       }
       try {
         const result = JSON.parse(stdout.trim());
         if (result.error) {
-          reject(new Error(result.error));
+          doReject(new Error(result.error));
           return;
         }
         resolve(result.scores || {});
       } catch (e) {
-        reject(new Error(`Invalid scoring output: ${stdout}`));
+        doReject(new Error(`Invalid scoring output: ${stdout}`));
       }
     });
 
-    proc.on('error', (err) => reject(err));
+    proc.on('error', (err) => doReject(new Error(`Failed to start Python: ${err.message}`)));
   });
 }
