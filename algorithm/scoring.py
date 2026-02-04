@@ -147,6 +147,17 @@ def main():
     thesis_csv = inp.get("thesis_csv", "")
     companies = inp.get("companies", [])
 
+    # Debug: print raw thesis CSV input
+    print("\n=== RAW THESIS CSV INPUT ===", file=sys.stderr)
+    print(thesis_csv, file=sys.stderr)
+    print("=== END THESIS CSV ===\n", file=sys.stderr)
+    
+    # Debug: print raw input for first company
+    if companies:
+        print("=== RAW INPUT: First company data ===", file=sys.stderr)
+        for key, val in companies[0].items():
+            print(f"  {key}: {repr(val)}", file=sys.stderr)
+
     # Check if thesis_csv and companies are provided.
     if not thesis_csv or not companies:
         print(json.dumps({"scores": {}, "error": "thesis_csv and companies required"}))
@@ -160,10 +171,26 @@ def main():
         print(json.dumps({"scores": {}, "error": f"Invalid thesis CSV: {e}"}))
         sys.exit(1)
 
+    # Debug: print thesis dataframe
+    print("\n=== THESIS DATAFRAME ===", file=sys.stderr)
+    print("Columns:", thesis_df.columns.tolist(), file=sys.stderr)
+    if len(thesis_df) > 0:
+        print("Values:", file=sys.stderr)
+        for col in thesis_df.columns:
+            print(f"  {col}: {repr(thesis_df.iloc[0][col])}", file=sys.stderr)
+    
     # Convert companies list to dataframe with standardized column names.
     companies_df = companies_to_dataframe(companies)
     # Drop columns that are not needed.
     companies_df = companies_df.drop(columns=["Company Name", "Website", "_profile"], errors="ignore")
+
+    # if not companies_df.empty:
+    #     print("\nCompanies dataframe:")
+    #     print(companies_df.head())
+    #     print("\nCompanies dataframe columns:")
+    #     print(companies_df.columns)
+    # else:
+    #     print("No companies dataframe")
 
     # Drop ID, Hold Period from thesis dataframe.
     for drop_col in ["Hold Period (Years)", "ID"]:
@@ -172,39 +199,67 @@ def main():
     if "ID" in companies_df.columns:
         companies_df = companies_df.drop(columns=["ID"])
 
-    # Only use columns where thesis has meaningful content (leave empty columns unused)
+    # Track which columns the thesis has meaningful content for (used for weight boosting)
     thesis_row = thesis_df.iloc[0] if len(thesis_df) > 0 else pd.Series()
     thesis_informed_cols = {
         c for c in thesis_df.columns
         if _thesis_has_content(thesis_row.get(c, ""))
     }
-    # Intersection: must exist in both, AND thesis must have content for it
-    common_cols = sorted(set(thesis_informed_cols) & set(companies_df.columns))
-    if not common_cols:
-        # Fallback: use whatever columns exist in companies (thesis had no usable columns)
-        common_cols = sorted(companies_df.columns)
-    # Fill missing values with empty strings for columns that exist in both dataframes.
-    for c in common_cols:
+
+    # Use ALL columns from companies_df, not just thesis-informed ones
+    # This preserves rich company data for differentiation even when thesis doesn't specify criteria
+    all_cols = sorted(set(companies_df.columns))
+    
+    # Add any thesis columns that might not be in companies (rare, but handle it)
+    for c in thesis_df.columns:
+        if c not in all_cols:
+            all_cols.append(c)
+    all_cols = sorted(all_cols)
+    
+    # Fill missing values with empty strings for columns that exist in one but not the other
+    for c in all_cols:
         if c not in thesis_df.columns:
             thesis_df[c] = ""
         if c not in companies_df.columns:
             companies_df[c] = ""
-    thesis_df = thesis_df[common_cols].copy()
-    companies_df = companies_df[common_cols].copy()
+    thesis_df = thesis_df[all_cols].copy()
+    companies_df = companies_df[all_cols].copy()
 
     # Combine thesis and companies dataframes.
     combined = pd.concat([thesis_df, companies_df], ignore_index=True)
     combined.insert(0, "ID", range(len(combined)))
+
+    # Debug: print dataframes
+    print("\nCompanies dataframe columns:", file=sys.stderr)
+    print(companies_df.columns.tolist(), file=sys.stderr)
+    
+    print("\nCombined dataframe columns:", file=sys.stderr)
+    print(combined.columns.tolist(), file=sys.stderr)
+    
+    # Show Industry column specifically
+    if "Industry / Sector" in combined.columns:
+        print("\nIndustry / Sector column values:", file=sys.stderr)
+        for i, val in enumerate(combined["Industry / Sector"].tolist()):
+            label = "THESIS" if i == 0 else f"Company {i}"
+            print(f"  {label}: {repr(val)}", file=sys.stderr)
+    else:
+        print("\nWARNING: 'Industry / Sector' column NOT in combined dataframe!", file=sys.stderr)
+        print("Available columns:", combined.columns.tolist(), file=sys.stderr)
 
     # Ensure Description is never empty – use combined profile for matching
     text_cols = [c for c in ["Industry / Sector", "Business Model", "Revenue Characteristics"] if c in combined.columns]
     if text_cols:
         # Fallback: use whatever columns exist in companies
         fallback = combined[text_cols].fillna("").astype(str).agg(" ".join, axis=1).str.strip()
-        empty_desc = combined["Description"].fillna("").astype(str).str.strip() == ""
+
         if "Description" in combined.columns:
+            empty_desc = combined["Description"].fillna("").astype(str).str.strip() == ""
             combined.loc[empty_desc, "Description"] = fallback[empty_desc]
-        combined["Description"] = combined["Description"].fillna("").astype(str).replace("", "general")
+        
+    # Ensure Description column exists and is never empty
+    if "Description" not in combined.columns:
+        combined["Description"] = "general"
+    combined["Description"] = combined["Description"].fillna("").astype(str).replace("", "general")
 
     # Normalize ownership: "independent" = Founder-owned; family-owned
     if "Ownership type" in combined.columns:
@@ -252,8 +307,17 @@ def main():
             X = combined[cols]
             if X.empty or X.isna().all().all():
                 return
+            # Check if there's any numeric data after conversion
+            # (values like "Private" will become NaN)
             trans = numeric_pipe
-            mat = trans.fit_transform(X)
+            try:
+                mat = trans.fit_transform(X)
+                # If all features were dropped by imputer, skip
+                if mat.shape[1] == 0:
+                    return
+            except ValueError:
+                # No valid numeric data - skip this group
+                return
         elif gtype == "categorical":
             X = combined[cols[0]]
             trans = MLBBinarizer()
@@ -264,8 +328,15 @@ def main():
                 X = X.agg(" ".join, axis=1)
             elif isinstance(X, pd.DataFrame):
                 X = X.iloc[:, 0]
+            # Skip if all text is empty or whitespace-only
+            if X.str.strip().eq("").all():
+                return
             trans = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), min_df=1, max_features=2000)
-            mat = trans.fit_transform(X)
+            try:
+                mat = trans.fit_transform(X)
+            except ValueError:
+                # Empty vocabulary (all stop words or empty) - skip this group
+                return
         feature_group_matrices[name] = mat
 
     run_group("num", ["EBITDA ($M)", "Revenue ($M)"], "numeric")
@@ -280,9 +351,21 @@ def main():
         # Fallback: use Description only if we have it
         if "Description" in combined.columns:
             X = combined["Description"].fillna("").astype(str)
-            trans = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), min_df=1, max_features=2000)
-            feature_group_matrices["desc_text"] = trans.fit_transform(X)
-            weights = {"desc_text": 1.0}
+            if not X.str.strip().eq("").all():
+                trans = TfidfVectorizer(stop_words="english", ngram_range=(1, 2), min_df=1, max_features=2000)
+                try:
+                    feature_group_matrices["desc_text"] = trans.fit_transform(X)
+                    weights = {"desc_text": 1.0}
+                except ValueError:
+                    pass  # Empty vocabulary - can't use Description either
+
+    # If still no feature groups, assign equal scores to all companies
+    if not feature_group_matrices:
+        company_names = [c.get("name") or c.get("company") or c.get("company_name") or f"Company {i+1}"
+                        for i, c in enumerate(companies)]
+        scores = {name: 50.0 for name in company_names}  # Neutral score when no data to differentiate
+        print(json.dumps({"scores": scores}))
+        sys.exit(0)
 
     n_samples = combined.shape[0]
     weighted_similarities = np.zeros(n_samples)
