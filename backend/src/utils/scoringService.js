@@ -1,5 +1,4 @@
 import { spawn } from 'child_process';
-import { access } from 'fs/promises';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -7,24 +6,15 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 const REPO_ROOT = join(__dirname, '../../..');
 const SCORING_SCRIPT = join(REPO_ROOT, 'algorithm/scoring.py');
-const ALGO_VENV = join(REPO_ROOT, 'algorithm/venv');
-const VENV_PYTHON = join(ALGO_VENV, 'bin', 'python3');
 
 /**
  * Run thesis-company scoring algorithm
+ * Uses system python3. Install deps with: pip install -r algorithm/requirements.txt
  * @param {string} thesisCsv - CSV string (header + one thesis row)
  * @param {Array<Object>} companies - Array of company objects with name, industry, description, etc.
  * @returns {Promise<Object>} { scores: { "CompanyName": 85, ... } }
  */
 export async function runScoring(thesisCsv, companies) {
-  let pythonExec = 'python3';
-  try {
-    await access(VENV_PYTHON);
-    pythonExec = VENV_PYTHON;
-  } catch {
-    pythonExec = 'python3';
-  }
-
   const input = JSON.stringify({
     thesis_csv: thesisCsv,
     companies: companies.map((c) => ({
@@ -49,7 +39,7 @@ export async function runScoring(thesisCsv, companies) {
   });
 
   return new Promise((resolve, reject) => {
-    const proc = spawn(pythonExec, [SCORING_SCRIPT], {
+    const proc = spawn('python3', [SCORING_SCRIPT], {
       cwd: join(REPO_ROOT, 'algorithm'),
       env: { ...process.env, PYTHONUNBUFFERED: '1' },
     });

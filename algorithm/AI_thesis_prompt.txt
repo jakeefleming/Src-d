@@ -1,3 +1,5 @@
 From this investment thesis, find the most important information and set it up in a csv file with the following columns:
 Convert the investment thesis below into a cvs file with the columns:
 csv Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics, Description
+
+Leave any column empty if the thesis does not provide enough information for it. Do not guess or use placeholders like N/A or Unknown.

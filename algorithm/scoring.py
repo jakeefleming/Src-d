@@ -98,6 +98,20 @@ def _safe_str(v):
         return ""
     return str(v).strip()
 
+
+def _thesis_has_content(val):
+    """Return True if thesis has meaningful content for this cell (not empty/placeholder)."""
+    if val is None or (isinstance(val, float) and np.isnan(val)):
+        return False
+    s = str(val).strip()
+    if not s:
+        return False
+    # Common placeholders the AI might use when it has no info
+    lower = s.lower()
+    if lower in ("n/a", "na", "unknown", "none", "-", "tbd", "."):
+        return False
+    return True
+
 # companies_to_dataframe converts companies list to dataframe with standardized column names.
 def companies_to_dataframe(companies):
     """Convert companies list to dataframe with standardized column names."""
@@ -158,10 +172,16 @@ def main():
     if "ID" in companies_df.columns:
         companies_df = companies_df.drop(columns=["ID"])
 
-    # Only use columns that exist in BOTH thesis and companies (ignore thesis-only columns)
-    common_cols = sorted(set(thesis_df.columns) & set(companies_df.columns))
+    # Only use columns where thesis has meaningful content (leave empty columns unused)
+    thesis_row = thesis_df.iloc[0] if len(thesis_df) > 0 else pd.Series()
+    thesis_informed_cols = {
+        c for c in thesis_df.columns
+        if _thesis_has_content(thesis_row.get(c, ""))
+    }
+    # Intersection: must exist in both, AND thesis must have content for it
+    common_cols = sorted(set(thesis_informed_cols) & set(companies_df.columns))
     if not common_cols:
-        # Fallback: use whatever columns exist in companies
+        # Fallback: use whatever columns exist in companies (thesis had no usable columns)
         common_cols = sorted(companies_df.columns)
     # Fill missing values with empty strings for columns that exist in both dataframes.
     for c in common_cols:

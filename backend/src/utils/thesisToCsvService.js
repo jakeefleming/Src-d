@@ -47,7 +47,7 @@ export async function thesisToCsv(thesisText) {
     messages: [
       {
         role: 'system',
-        content: 'You are a precise data extraction assistant. Output ONLY valid CSV with the exact column headers requested. Use semicolons to separate multiple values within a single cell (e.g. "USA; Canada" for HQ Country). Use ranges like "5-25" for EBITDA and Revenue when appropriate.',
+        content: 'You are a precise data extraction assistant. Output ONLY valid CSV with the exact column headers requested. Use semicolons to separate multiple values within a single cell (e.g. "USA; Canada" for HQ Country). Use ranges like "5-25" for EBITDA and Revenue when appropriate. IMPORTANT: Leave any column empty if the thesis does not provide enough information for it—do not guess or use placeholders like "N/A" or "Unknown".',
       },
       { role: 'user', content: userMessage },
     ],

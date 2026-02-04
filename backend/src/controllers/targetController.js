@@ -102,7 +102,7 @@ export async function rescoreTargets(req, res, next) {
       console.error('Re-score runScoring error:', err);
       const msg = err.message || 'Scoring failed';
       const hint = msg.includes('pandas') || msg.includes('ModuleNotFoundError')
-        ? ' Run: cd algorithm && python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt'
+        ? ' Run: pip install -r algorithm/requirements.txt'
         : '';
       return res.status(502).json({ message: `Scoring failed: ${msg}${hint}` });
     }
