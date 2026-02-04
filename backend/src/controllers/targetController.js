@@ -1,5 +1,8 @@
 import Target from '../models/Target.js';
 import User from '../models/User.js';
+import Dashboard from '../models/Dashboard.js';
+import { thesisToCsv } from '../utils/thesisToCsvService.js';
+import { runScoring } from '../utils/scoringService.js';
 
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
@@ -41,8 +44,88 @@ export async function listTopTargets(req, res, next) {
     const targets = await Target.find({ 
       userId: req.userId,
       stage: null
-    }).sort({ score: -1, createdAt: -1 });
-    res.json(targets);
+    }).sort({ score: -1, createdAt: -1 }).lean();
+
+    const normalize = (t) => {
+      const raw = t.score ?? t.scrapedData?.score ?? t.scrapedData?.fit_score;
+      const num = typeof raw === 'number' ? raw : Number(raw);
+      return Number.isFinite(num) ? Math.round(Math.max(0, Math.min(100, num))) : 0;
+    };
+    res.json(targets.map((t) => ({ ...t, score: normalize(t) })));
+  } catch (err) {
+    next(err);
+  }
+}
+
+function normalizeName(name) {
+  return (name || '').toLowerCase().trim().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ');
+}
+
+// Re-run thesis-based scoring for all top targets
+export async function rescoreTargets(req, res, next) {
+  try {
+    assertDBConnected();
+    const userId = req.userId;
+    const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
+    const thesisText = dashboard?.thesis?.trim();
+    if (!thesisText) {
+      return res.status(400).json({ message: 'Add a thesis in your Dashboard first, then re-score.' });
+    }
+
+    const targets = await Target.find({ userId, stage: null }).lean();
+    if (targets.length === 0) {
+      return res.json({ updated: 0, message: 'No targets to score.' });
+    }
+
+    let thesisCsv;
+    try {
+      thesisCsv = await thesisToCsv(thesisText);
+    } catch (err) {
+      console.error('Re-score thesisToCsv error:', err);
+      const msg = err.message || 'Thesis-to-CSV failed';
+      return res.status(502).json({ message: msg.includes('API key') ? 'OpenAI API key not configured. Add OPENAI_API_KEY to backend/.env' : msg });
+    }
+
+    const companies = targets.map((t) => ({
+      name: t.name,
+      industry: t.industry,
+      description: t.description,
+      website: t.website,
+      revenue: t.revenue,
+      ...(t.scrapedData || {}),
+    }));
+
+    let scores;
+    try {
+      scores = await runScoring(thesisCsv, companies);
+    } catch (err) {
+      console.error('Re-score runScoring error:', err);
+      const msg = err.message || 'Scoring failed';
+      const hint = msg.includes('pandas') || msg.includes('ModuleNotFoundError')
+        ? ' Run: cd algorithm && python3 -m venv venv && source venv/bin/activate && pip install -r requirements.txt'
+        : '';
+      return res.status(502).json({ message: `Scoring failed: ${msg}${hint}` });
+    }
+
+    const scoresByNorm = {};
+    for (const [k, v] of Object.entries(scores)) {
+      const n = normalizeName(k);
+      if (n) scoresByNorm[n] = v;
+    }
+
+    let updated = 0;
+    for (const t of targets) {
+      const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
+      if (score != null) {
+        await Target.updateOne(
+          { _id: t._id, userId },
+          { score: Math.round(Math.max(0, Math.min(100, score))) }
+        );
+        updated++;
+      }
+    }
+
+    res.json({ updated, total: targets.length });
   } catch (err) {
     next(err);
   }
