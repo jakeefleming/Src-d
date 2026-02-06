@@ -4,93 +4,6 @@ import Button from '../components/Button';
 import { useTargetStore } from '../stores/targetStore';
 import { Link } from 'react-router-dom';
 
-function Carousel({ items }) {
-  const [index, setIndex] = useState(0);
-
-  // Reset index if it's out of bounds when items change
-  useEffect(() => {
-    if (!items || items.length === 0) {
-      setIndex(0);
-      return;
-    }
-    setIndex((prevIndex) => {
-      if (prevIndex >= items.length) {
-        return 0;
-      }
-      return prevIndex;
-    });
-  }, [items]);
-
-  useEffect(() => {
-    if (!items || items.length === 0) return;
-    const id = setInterval(() => {
-      setIndex((prev) => (prev + 1) % items.length);
-    }, 4000);
-    return () => clearInterval(id);
-  }, [items]);
-
-  if (!items || items.length === 0) return null;
-
-  const goTo = (i) => {
-    if (i >= 0 && i < items.length) {
-      setIndex(i);
-    }
-  };
-  const prev = () => setIndex((i) => (i - 1 + items.length) % items.length);
-  const next = () => setIndex((i) => (i + 1) % items.length);
-
-  const current = items[index];
-  
-  // Safety check - if current is undefined, use first item
-  if (!current) {
-    if (items.length > 0) {
-      setIndex(0);
-      return null; // Will re-render with correct index
-    }
-    return null;
-  }
-
-  return (
-    <div className="relative">
-      <Link 
-        to={`/company/${(current.name || '').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')}`}
-        className="block relative bg-gradient-to-br from-blue-50 to-purple-50 rounded-xl shadow-md p-8 text-center transition-all duration-300 hover:shadow-lg hover:scale-[1.01]"
-      >
-        <h2 className="text-2xl font-semibold mb-2 text-gray-900">{current.name || 'Unknown'}</h2>
-        <div className="flex items-center justify-center gap-2 flex-wrap mb-3">
-          <span className="text-sm text-gray-600">{current.industry || 'N/A'}</span>
-          <span className="text-gray-400">•</span>
-          <span className="text-sm text-gray-600">{current.location || 'N/A'}</span>
-        </div>
-        <span className="inline-block bg-green-100 text-green-800 px-3 py-1 rounded-full text-sm font-medium mb-4">
-          Fit Score: {current.score || 0}%
-        </span>
-        {current.description && (
-          <p className="mt-4 text-gray-700 text-sm leading-relaxed max-w-2xl mx-auto">{current.description}</p>
-        )}
-        <div className="mt-6 text-sm text-blue-600 font-medium">
-          View Company Profile →
-        </div>
-      </Link>
-
-      {/* Controls */}
-      <button aria-label="Previous" onClick={prev} className="absolute left-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white text-gray-700 rounded-full p-2 shadow transition">
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 19l-7-7 7-7"/></svg>
-      </button>
-      <button aria-label="Next" onClick={next} className="absolute right-2 top-1/2 -translate-y-1/2 bg-white/80 hover:bg-white text-gray-700 rounded-full p-2 shadow transition">
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 5l7 7-7 7"/></svg>
-      </button>
-
-      {/* Dots */}
-      <div className="flex justify-center gap-2 mt-4">
-        {items.map((_, i) => (
-          <button key={i} onClick={() => goTo(i)} aria-label={`Go to slide ${i+1}`} className={`h-2.5 w-2.5 rounded-full transition ${i === index ? 'bg-blue-600' : 'bg-blue-200 hover:bg-blue-300'}`} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function ScoreBadge({ score }) {
   const color = score >= 90 ? 'bg-green-100 text-green-800' : score >= 80 ? 'bg-yellow-100 text-yellow-800' : 'bg-gray-100 text-gray-800';
   return (
@@ -102,7 +15,7 @@ function Targets() {
   const { topTargets, loading, loadTopTargets, moveToPipeline, deleteTarget } = useTargetStore();
   const [industry, setIndustry] = useState('All');
   const [geo, setGeo] = useState('All');
-  const [sortBy, setSortBy] = useState('Fit Score');
+  const [sortBy, setSortBy] = useState('Geography');
   const [movingId, setMovingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
 
@@ -138,13 +51,6 @@ function Targets() {
       setDeletingId(null);
     }
   };
-
-  const featured = useMemo(() => {
-    return topTargets
-      .filter(c => c && c.featured) // Filter out null/undefined and check featured
-      .sort((a,b) => (b.score || 0) - (a.score || 0))
-      .slice(0, 3);
-  }, [topTargets]);
 
   const industries = useMemo(() => {
     const allIndustries = topTargets.map(c => 
@@ -201,13 +107,6 @@ function Targets() {
             <p className="text-gray-600 mt-1">AI-identified firms that match your thesis</p>
           </div>
         </div>
-
-        {/* Carousel */}
-        {loading ? (
-          <div className="h-48 bg-white rounded-xl shadow-md animate-pulse" />
-        ) : (
-          <Carousel items={featured} />
-        )}
 
         {/* Filters */}
         <div className="mt-8 bg-white rounded-xl shadow p-4 sm:p-6">
