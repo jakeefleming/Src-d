@@ -149,6 +149,15 @@ function UploadResults() {
                       </a>
                     )}
                     <div className="flex flex-wrap items-center gap-2 mt-2">
+                      {typeof result.score === 'number' && (
+                        <span className={`inline-block text-xs font-semibold px-2 py-1 rounded-full ${
+                          result.score >= 90 ? 'bg-green-100 text-green-800' :
+                          result.score >= 70 ? 'bg-amber-100 text-amber-800' :
+                          'bg-gray-100 text-gray-800'
+                        }`}>
+                          Fit: {Math.round(result.score)}%
+                        </span>
+                      )}
                       {result.industry && (
                         <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
                           {result.industry}

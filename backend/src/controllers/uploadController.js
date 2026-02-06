@@ -1,7 +1,10 @@
 import Upload from '../models/Upload.js';
 import User from '../models/User.js';
 import Target from '../models/Target.js';
+import Dashboard from '../models/Dashboard.js';
 import { parseCSV, companyToTarget, inferIndustryFromText } from '../utils/csvParser.js';
+import { thesisToCsv } from '../utils/thesisToCsvService.js';
+import { runScoring } from '../utils/scoringService.js';
 
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
@@ -106,8 +109,12 @@ export async function updateUpload(req, res, next) {
               });
             
             // Step 3: If we have processing results, merge scraped data into matching targets
-            const processingResults = updates.processingResults || upload.processingResults;
-            if (Array.isArray(processingResults) && processingResults.length > 0) {
+            const processingResults = Array.isArray(updates.processingResults)
+              ? updates.processingResults
+              : Array.isArray(upload.processingResults)
+                ? upload.processingResults
+                : [];
+            if (processingResults.length > 0) {
               // Create a map of scraped data by normalized company name (filter out "Unknown Company")
               const scrapedMap = new Map();
               processingResults.forEach(result => {
@@ -155,7 +162,43 @@ export async function updateUpload(req, res, next) {
               });
               console.log(`Matched ${matchedCount} of ${processingResults.length} scraped results to CSV targets`);
             }
-            
+
+            // Step 3b: Run thesis-based scoring if user has a thesis
+            try {
+              const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
+              const thesisText = dashboard?.thesis?.trim();
+              if (thesisText && csvTargets.length > 0) {
+                const thesisCsv = await thesisToCsv(thesisText);
+                const companiesForScoring = csvTargets.map((t) => ({
+                  name: t.name,
+                  industry: t.industry,
+                  description: t.description,
+                  website: t.website,
+                  revenue: t.revenue,
+                  ...(t.scrapedData || {}),
+                }));
+                const scores = await runScoring(thesisCsv, companiesForScoring);
+                const scoresByNorm = Object.fromEntries(
+                  Object.entries(scores).map(([k, v]) => [normalizeName(k), v])
+                );
+                csvTargets.forEach((t) => {
+                  const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
+                  if (score != null) t.score = Math.round(Math.max(0, Math.min(100, score)));
+                });
+                if (processingResults.length > 0) {
+                  processingResults.forEach((r) => {
+                    const name = r.company || r.name || r.company_name;
+                    const score = scores[name] ?? (name ? scoresByNorm[normalizeName(name)] : null);
+                    if (score != null) r.score = Math.round(Math.max(0, Math.min(100, score)));
+                  });
+                  updates.processingResults = processingResults;
+                }
+                console.log(`Applied thesis-based scores to ${csvTargets.length} companies`);
+              }
+            } catch (scoringErr) {
+              console.warn('Thesis scoring skipped:', scoringErr.message);
+            }
+
             // Step 4: Sort by score and mark top 3 as featured
             csvTargets.sort((a, b) => (b.score || 0) - (a.score || 0));
             csvTargets.slice(0, 3).forEach(target => {
