@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import Button from './Button';
 import { apiGenerateOutreach, apiMarkOutreachSent, apiGetDraft, apiSaveDraft } from '../lib/outreach.js';
-import { apiSendEmail, apiGetGmailStatus } from '../lib/gmail.js';
+import { apiSendEmail as apiSendGmailEmail, apiGetGmailStatus } from '../lib/gmail.js';
+import { apiSendEmail as apiSendOutlookEmail, apiGetOutlookStatus } from '../lib/outlook.js';
 import { useUserStore } from '../stores/userStore.js';
 
 function formatRange(min, max) {
@@ -60,8 +61,8 @@ export default function ReachOutModal({
   const [markingSent, setMarkingSent] = useState(false);
   const [sentAt, setSentAt] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  const [loadingDraft, setLoadingDraft] = useState(false);
   const [gmailConnected, setGmailConnected] = useState(false);
+  const [outlookConnected, setOutlookConnected] = useState(false);
   const [manualEmail, setManualEmail] = useState('');
   const [showSendEmailDialog, setShowSendEmailDialog] = useState(false);
   const [sendingEmail, setSendingEmail] = useState(false);
@@ -97,12 +98,14 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
     if (open && companyId && selectedContactId) {
       loadDraft(selectedContactId);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, companyId, selectedContactId]);
 
-  // Load Gmail status when modal opens
+  // Load Gmail and Outlook status when modal opens
   useEffect(() => {
     if (open) {
       loadGmailStatus();
+      loadOutlookStatus();
     }
   }, [open]);
 
@@ -145,10 +148,19 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
     }
   }
 
+  async function loadOutlookStatus() {
+    try {
+      const status = await apiGetOutlookStatus();
+      setOutlookConnected(status.connected);
+    } catch (err) {
+      console.error('Failed to load Outlook status:', err);
+      setOutlookConnected(false);
+    }
+  }
+
   async function loadDraft(contactId) {
     if (!companyId || !contactId) return;
     
-    setLoadingDraft(true);
     try {
       const draft = await apiGetDraft(companyId, contactId);
       if (draft.subject || draft.body) {
@@ -171,8 +183,6 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
     } catch (err) {
       console.error('Failed to load draft:', err);
       // Don't show error for draft loading failures, just use empty state
-    } finally {
-      setLoadingDraft(false);
     }
   }
 
@@ -316,14 +326,24 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
       return;
     }
 
+    // Determine which provider to use (prefer Outlook if both connected, otherwise Gmail)
+    const emailProvider = outlookConnected ? 'outlook' : gmailConnected ? 'gmail' : null;
+
+    if (!emailProvider) {
+      setError('No email provider connected. Please connect your Gmail or Outlook account in your profile settings.');
+      return;
+    }
+
     setSendingEmail(true);
     setError('');
     try {
-      // Send email via Gmail API
-      await apiSendEmail({
+      // Send email via Gmail or Outlook API
+      const sendFunction = emailProvider === 'outlook' ? apiSendOutlookEmail : apiSendGmailEmail;
+      await sendFunction({
         to: emailToUse,
         subject,
         body,
+        provider: emailProvider,
       });
 
       // Mark as sent in the system
@@ -355,8 +375,8 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
       }, 2000);
     } catch (err) {
       console.error('Failed to send email:', err);
-      if (err.message?.includes('Gmail not connected')) {
-        setError('Gmail not connected. Please connect your Gmail account in your profile settings.');
+      if (err.message?.includes('not connected') || err.message?.includes('NO_EMAIL_PROVIDER_CONNECTED')) {
+        setError('No email provider connected. Please connect your Gmail or Outlook account in your profile settings.');
       } else {
         setError(err.message || 'Failed to send email. Please try again.');
       }
@@ -784,16 +804,16 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                       Copy
                     </Button>
                     <Button
-                      onClick={gmailConnected ? handleOpenSendEmailDialog : () => {
-                        setError('Please connect your Gmail account in your profile settings to send emails.');
+                      onClick={(gmailConnected || outlookConnected) ? handleOpenSendEmailDialog : () => {
+                        setError('Please connect your Gmail or Outlook account in your profile settings to send emails.');
                         onClose();
                         window.location.href = '/investor-profile';
                       }}
                       disabled={!subject || !body || !manualEmail.trim() || sendingEmail || showSendEmailDialog}
-                      title={!gmailConnected ? 'Connect Gmail to send emails' : 'Send email via Gmail'}
+                      title={!(gmailConnected || outlookConnected) ? 'Connect Gmail or Outlook to send emails' : `Send email via ${outlookConnected ? 'Outlook' : 'Gmail'}`}
                       className="flex-shrink-0 whitespace-nowrap"
                     >
-                      {gmailConnected ? 'Send' : 'Send (Connect)'}
+                      {(gmailConnected || outlookConnected) ? 'Send' : 'Send (Connect)'}
                     </Button>
                     {companyId && (
                       <Button

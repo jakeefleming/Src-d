@@ -5,6 +5,7 @@ import './InvestorProfile.css';
 import { useUserStore } from '../stores/userStore';
 import { useAuthStore } from '../stores/authStore';
 import { apiGetGmailAuthUrl, apiGetGmailStatus, apiDisconnectGmail } from '../lib/gmail.js';
+import { apiGetOutlookAuthUrl, apiGetOutlookStatus, apiDisconnectOutlook } from '../lib/outlook.js';
 
 function InvestorProfile() {
   const { user, loading, error, isEditing, setEditing, loadUser, updateLocal, addToArray, removeFromArray, saveUser } = useUserStore();
@@ -12,6 +13,8 @@ function InvestorProfile() {
   const [newIndustry, setNewIndustry] = useState('');
   const [gmailStatus, setGmailStatus] = useState({ connected: false, email: null, loading: true });
   const [connectingGmail, setConnectingGmail] = useState(false);
+  const [outlookStatus, setOutlookStatus] = useState({ connected: false, email: null, loading: true });
+  const [connectingOutlook, setConnectingOutlook] = useState(false);
 
   useEffect(() => {
     // Always load user from API to get latest data
@@ -32,9 +35,10 @@ function InvestorProfile() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // Only run on mount
 
-  // Load Gmail status
+  // Load Gmail and Outlook status
   useEffect(() => {
     loadGmailStatus();
+    loadOutlookStatus();
     
     // Check for OAuth callback parameters
     const params = new URLSearchParams(window.location.search);
@@ -46,6 +50,16 @@ function InvestorProfile() {
     if (params.get('gmail_error')) {
       const error = params.get('gmail_error');
       alert(`Gmail connection failed: ${error}`);
+      window.history.replaceState({}, '', '/investor-profile');
+    }
+    if (params.get('outlook_connected') === 'true') {
+      loadOutlookStatus();
+      // Clean up URL
+      window.history.replaceState({}, '', '/investor-profile');
+    }
+    if (params.get('outlook_error')) {
+      const error = params.get('outlook_error');
+      alert(`Outlook connection failed: ${error}`);
       window.history.replaceState({}, '', '/investor-profile');
     }
   }, []);
@@ -88,6 +102,47 @@ function InvestorProfile() {
     } catch (err) {
       console.error('Failed to disconnect Gmail:', err);
       alert('Failed to disconnect Gmail. Please try again.');
+    }
+  }
+
+  async function loadOutlookStatus() {
+    try {
+      setOutlookStatus(prev => ({ ...prev, loading: true }));
+      const status = await apiGetOutlookStatus();
+      setOutlookStatus({
+        connected: status.connected,
+        email: status.email,
+        loading: false,
+      });
+    } catch (err) {
+      console.error('Failed to load Outlook status:', err);
+      setOutlookStatus({ connected: false, email: null, loading: false });
+    }
+  }
+
+  async function handleConnectOutlook() {
+    try {
+      setConnectingOutlook(true);
+      const { authUrl } = await apiGetOutlookAuthUrl();
+      window.location.href = authUrl;
+    } catch (err) {
+      console.error('Failed to get Outlook auth URL:', err);
+      alert('Failed to connect Outlook. Please try again.');
+      setConnectingOutlook(false);
+    }
+  }
+
+  async function handleDisconnectOutlook() {
+    if (!confirm('Are you sure you want to disconnect your Outlook account?')) {
+      return;
+    }
+    try {
+      await apiDisconnectOutlook();
+      await loadOutlookStatus();
+      alert('Outlook disconnected successfully');
+    } catch (err) {
+      console.error('Failed to disconnect Outlook:', err);
+      alert('Failed to disconnect Outlook. Please try again.');
     }
   }
 
@@ -315,6 +370,40 @@ function InvestorProfile() {
                       disabled={connectingGmail}
                     >
                       {connectingGmail ? 'Connecting...' : 'Connect Gmail'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              <div className="form-group mt-4">
+                <label className="form-label">Outlook Connection</label>
+                {outlookStatus.loading ? (
+                  <p className="text-gray-500">Loading...</p>
+                ) : outlookStatus.connected ? (
+                  <div className="flex items-center justify-between p-4 bg-green-50 border border-green-200 rounded-lg">
+                    <div>
+                      <p className="font-medium text-green-900">Connected to Outlook</p>
+                      <p className="text-sm text-green-700">{outlookStatus.email}</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={handleDisconnectOutlook}
+                    >
+                      Disconnect
+                    </Button>
+                  </div>
+                ) : (
+                  <div className="p-4 bg-gray-50 border border-gray-200 rounded-lg">
+                    <p className="text-gray-700 mb-3">
+                      Connect your Outlook account to send outreach emails directly from the app.
+                    </p>
+                    <Button
+                      type="button"
+                      onClick={handleConnectOutlook}
+                      disabled={connectingOutlook}
+                    >
+                      {connectingOutlook ? 'Connecting...' : 'Connect Outlook'}
                     </Button>
                   </div>
                 )}

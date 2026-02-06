@@ -32,6 +32,7 @@ import dashboardRoutes from './routes/dashboardRoutes.js';
 import csvProcessorRoutes from './routes/csvProcessorRoutes.js';
 import outreachRoutes from './routes/outreachRoutes.js';
 import gmailRoutes from './routes/gmailRoutes.js';
+import outlookRoutes from './routes/outlookRoutes.js';
 
 const app = express();
 
@@ -62,6 +63,7 @@ app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/process-csv', csvProcessorRoutes);
 app.use('/api/outreach', outreachRoutes);
 app.use('/api/auth/gmail', gmailRoutes);
+app.use('/api/auth/outlook', outlookRoutes);
 
 // Start
 const PORT = process.env.PORT || 4000;
@@ -84,6 +86,22 @@ async function start() {
       console.warn('   Please add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to your .env file with actual values.');
     } else {
       console.log('✓ Google OAuth credentials configured');
+    }
+
+    // Check Microsoft OAuth configuration on startup
+    const microsoftClientId = process.env.MICROSOFT_CLIENT_ID?.trim();
+    const microsoftClientSecret = process.env.MICROSOFT_CLIENT_SECRET?.trim();
+    const hasMicrosoftClientId = !!microsoftClientId && microsoftClientId.length > 0;
+    const hasMicrosoftClientSecret = !!microsoftClientSecret && microsoftClientSecret.length > 0;
+    
+    if (!hasMicrosoftClientId || !hasMicrosoftClientSecret) {
+      console.warn('⚠️  WARNING: Microsoft OAuth credentials not configured!');
+      console.warn('   MICROSOFT_CLIENT_ID:', hasMicrosoftClientId ? '✓ Set' : `✗ Missing or empty (value: "${microsoftClientId || 'undefined'}")`);
+      console.warn('   MICROSOFT_CLIENT_SECRET:', hasMicrosoftClientSecret ? '✓ Set' : `✗ Missing or empty (value: "${microsoftClientSecret ? '***' : 'undefined'}")`);
+      console.warn('   Microsoft Sign-In and Outlook features will not work until these are configured.');
+      console.warn('   Please add MICROSOFT_CLIENT_ID and MICROSOFT_CLIENT_SECRET to your .env file with actual values.');
+    } else {
+      console.log('✓ Microsoft OAuth credentials configured');
     }
     
     app.listen(PORT, () => console.log(`API server running on http://localhost:${PORT}`));
