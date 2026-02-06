@@ -115,6 +115,17 @@ function Targets() {
   const [movingId, setMovingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [rescoring, setRescoring] = useState(false);
+  
+  // EBITDA per employee setting (default $200,000)
+  const [ebitdaPerEmployee, setEbitdaPerEmployee] = useState(() => {
+    const saved = localStorage.getItem('ebitdaPerEmployee');
+    return saved ? parseFloat(saved) : 200000;
+  });
+  
+  // Save to localStorage when changed
+  useEffect(() => {
+    localStorage.setItem('ebitdaPerEmployee', ebitdaPerEmployee.toString());
+  }, [ebitdaPerEmployee]);
 
   useEffect(() => {
     loadTopTargets().catch((error) => {
@@ -229,6 +240,49 @@ function Targets() {
           )}
         </div>
 
+        {/* EBITDA Per Employee Setting */}
+        <div className="mb-6 bg-white rounded-xl shadow p-4 sm:p-6">
+          <div className="flex items-center gap-4">
+            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">
+              Estimated EBITDA per Employee:
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="text-gray-600">$</span>
+              <input
+                type="text"
+                value={ebitdaPerEmployee.toLocaleString()}
+                onChange={(e) => {
+                  // Remove commas and parse the number
+                  const cleaned = e.target.value.replace(/,/g, '');
+                  const val = parseFloat(cleaned);
+                  if (!isNaN(val) && val >= 0) {
+                    setEbitdaPerEmployee(val);
+                  } else if (cleaned === '' || cleaned === '-') {
+                    // Allow empty or just minus sign while typing
+                    setEbitdaPerEmployee(0);
+                  }
+                }}
+                onBlur={(e) => {
+                  // Ensure we have a valid number on blur
+                  const cleaned = e.target.value.replace(/,/g, '');
+                  const val = parseFloat(cleaned);
+                  if (isNaN(val) || val < 0) {
+                    setEbitdaPerEmployee(200000);
+                  }
+                }}
+                className="w-40 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-1.5 text-sm"
+                placeholder="200,000"
+              />
+              <button
+                onClick={() => setEbitdaPerEmployee(200000)}
+                className="text-xs text-blue-600 hover:text-blue-800 underline"
+              >
+                Reset to $200K
+              </button>
+            </div>
+          </div>
+        </div>
+
         {/* Filters */}
         <div className="mt-8 bg-white rounded-xl shadow p-4 sm:p-6">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -298,8 +352,26 @@ function Targets() {
                   <p className="text-sm text-gray-500">
                     {company.industry || company.scrapedData?.industry || company.scrapedData?.sector || 'Uncategorized'}
                   </p>
-                  <div className="mt-2 text-sm text-gray-700">
+                  <div className="mt-2 text-sm text-gray-700 space-y-1">
                     <p>Location: {company.location || company.scrapedData?.location || company.scrapedData?.city || 'N/A'}</p>
+                    {(() => {
+                      const headcount = company.headcount || company.scrapedData?.headcount || company.scrapedData?.employees || company.scrapedData?.estimated_num_employees;
+                      const headcountNum = typeof headcount === 'number' ? headcount : (typeof headcount === 'string' && headcount.trim() ? parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
+                      if (headcountNum && headcountNum > 0) {
+                        const ebitda = headcountNum * ebitdaPerEmployee;
+                        return (
+                          <>
+                            <p className="text-gray-600">
+                              <span className="font-medium">Employees:</span> {headcountNum.toLocaleString()}
+                            </p>
+                            <p className="text-gray-900 font-semibold">
+                              <span className="font-medium">Est. EBITDA:</span> ${(ebitda / 1000000).toFixed(1)}M
+                            </p>
+                          </>
+                        );
+                      }
+                      return null;
+                    })()}
                   </div>
                   <div className="mt-3 flex items-center justify-between">
                     <ScoreBadge score={getScore(company)} />

@@ -606,6 +606,121 @@ def apollo_enrich_person(
         return None
 
 
+def apollo_search_organization(domain: str, api_key: str) -> Optional[Dict]:
+    """
+    Organization API Search by domain.
+    Returns organization data including estimated_num_employees.
+    See: https://docs.apollo.io/reference/organization-search
+    """
+    log_print(f"  [Apollo] Organization Search: domain={domain}")
+    try:
+        url = "https://api.apollo.io/api/v1/mixed_companies/search"
+        body = {"q_organization_domains_list": [domain], "per_page": 1}
+        resp = requests.post(
+            url, headers=_apollo_headers(api_key), json=body, timeout=15
+        )
+        log_print(f"  [Apollo] Organization Search response status={resp.status_code}")
+        if resp.status_code != 200:
+            log_print(f"  ⚠️  Apollo Organization Search returned {resp.status_code}")
+            try:
+                log_print(f"  [Apollo] Response body (first 300 chars): {resp.text[:300]}")
+            except Exception:
+                pass
+            return None
+        data = resp.json()
+        log_print(f"  [Apollo] Organization Search response keys: {list(data.keys())}")
+        organizations = data.get("organizations") or data.get("companies") or []
+        if not organizations and isinstance(data.get("data"), list):
+            organizations = data["data"]
+        if not organizations:
+            log_print(f"  [Apollo] No organizations found for domain={domain}")
+            log_print(f"  [Apollo] Response data keys: {list(data.keys())}")
+            if isinstance(data.get("organizations"), list):
+                log_print(f"  [Apollo] organizations list length: {len(data.get('organizations', []))}")
+            if isinstance(data.get("companies"), list):
+                log_print(f"  [Apollo] companies list length: {len(data.get('companies', []))}")
+            return None
+        org = organizations[0] if isinstance(organizations, list) else organizations
+        org_name = org.get('name', 'Unknown') if isinstance(org, dict) else 'Unknown'
+        org_id = org.get('id') if isinstance(org, dict) else None
+        log_print(f"  [Apollo] Organization found: {org_name} (id={org_id})")
+        if isinstance(org, dict):
+            # Only check for estimated_num_employees (the only field we want)
+            estimated_employees = org.get('estimated_num_employees')
+            if estimated_employees:
+                if isinstance(estimated_employees, (int, float)) and estimated_employees > 0:
+                    log_print(f"  [Apollo] Found estimated_num_employees: {int(estimated_employees)}")
+                elif isinstance(estimated_employees, str):
+                    num_match = re.search(r'(\d+)', str(estimated_employees))
+                    if num_match:
+                        log_print(f"  [Apollo] Found estimated_num_employees: {num_match.group(1)}")
+            else:
+                log_print(f"  [Apollo] estimated_num_employees not found in search result")
+        return org
+    except Exception as e:
+        log_print(f"  ⚠️  Apollo Organization Search failed: {e}")
+        return None
+
+
+def apollo_enrich_organization(org_id: str = None, domain: str = None, api_key: str = None) -> Optional[Dict]:
+    """
+    Organization Enrichment API to get detailed company data including employee count.
+    Domain is required by the API.
+    See: https://docs.apollo.io/reference/organization-enrichment
+    """
+    if not domain:
+        log_print(f"  ⚠️  Domain is required for organization enrichment")
+        return None
+    if not api_key:
+        api_key = os.getenv("APOLLO_API_KEY")
+    if not api_key:
+        log_print(f"  ⚠️  No APOLLO_API_KEY found in environment")
+        return None
+    
+    log_print(f"  [Apollo] Enriching organization: domain={domain}")
+    # Small delay to avoid rate limiting
+    time.sleep(APOLLO_ENRICH_DELAY)
+    try:
+        url = "https://api.apollo.io/api/v1/organizations/enrich"
+        params = {"domain": domain}
+        if org_id:
+            params["id"] = org_id  # Include id if available, but domain is required
+        resp = requests.get(
+            url, headers=_apollo_headers(api_key), params=params, timeout=15
+        )
+        log_print(f"  [Apollo] Organization Enrichment response status={resp.status_code}")
+        if resp.status_code != 200:
+            log_print(f"  ⚠️  Apollo Organization Enrichment returned {resp.status_code}")
+            try:
+                log_print(f"  [Apollo] Response body (first 500 chars): {resp.text[:500]}")
+            except Exception:
+                pass
+            return None
+        data = resp.json()
+        log_print(f"  [Apollo] Enrichment response keys: {list(data.keys())}")
+        org = data.get("organization") or data.get("company") or data
+        if isinstance(org, dict):
+            org_name = org.get('name', 'Unknown')
+            log_print(f"  [Apollo] Enriched organization: {org_name}")
+            # Only check for estimated_num_employees (the only field we want)
+            estimated_employees = org.get('estimated_num_employees')
+            if estimated_employees:
+                if isinstance(estimated_employees, (int, float)) and estimated_employees > 0:
+                    log_print(f"  [Apollo] Found estimated_num_employees in enriched data: {int(estimated_employees)}")
+                elif isinstance(estimated_employees, str):
+                    num_match = re.search(r'(\d+)', str(estimated_employees))
+                    if num_match:
+                        log_print(f"  [Apollo] Found estimated_num_employees in enriched data: {num_match.group(1)}")
+            else:
+                log_print(f"  [Apollo] estimated_num_employees not found in enriched data")
+        return org
+    except Exception as e:
+        log_print(f"  ⚠️  Apollo Organization Enrichment failed: {e}")
+        import traceback
+        log_print(f"  [Apollo] Traceback: {traceback.format_exc()}")
+        return None
+
+
 def fetch_apollo_people(domain: str) -> Optional[List[Dict]]:
     """
     1) People API Search by organization domain (company URL).
@@ -634,27 +749,46 @@ def fetch_apollo_people(domain: str) -> Optional[List[Dict]]:
         if not first and p.get("name"):
             parts = (p.get("name") or "").strip().split()
             first = parts[0] if parts else ""
-        last = (p.get("last_name") or p.get("last_name_obfuscated") or "").strip()
+        last_obfuscated = (p.get("last_name") or p.get("last_name_obfuscated") or "").strip()
         title = (p.get("title") or "").strip()
+        person_id = (p.get("id") or "").strip() or None
+        
+        time.sleep(APOLLO_ENRICH_DELAY)
+        enriched = apollo_enrich_person(api_key, first, last_obfuscated, domain, person_id=person_id)
+        
+        # Use enriched person for full name and email when available (search often has obfuscated last_name only)
+        if enriched:
+            # Always prefer enriched data - it has full names, not obfuscated
+            enriched_first = (enriched.get("first_name") or "").strip()
+            enriched_last = (enriched.get("last_name") or "").strip()
+            enriched_title = (enriched.get("title") or "").strip()
+            enriched_email = (enriched.get("email") or "").strip() or None
+            enriched_linkedin = (enriched.get("linkedin_url") or "").strip() or None
+            
+            # Use enriched names if available, otherwise fall back to search result
+            first = enriched_first if enriched_first else first
+            last = enriched_last if enriched_last else last_obfuscated
+            title = enriched_title if enriched_title else title
+            email = enriched_email
+            linkedin_url = enriched_linkedin
+            
+            # Log with the full name after enrichment
+            log_print(f"  [Apollo] Enriching person {len(contacts) + 1}/{APOLLO_MAX_ENRICH}: {first} {last}")
+        else:
+            # Fallback to obfuscated name if enrichment failed
+            last = last_obfuscated
+            email = None
+            linkedin_url = None
+            # Log with obfuscated name only if enrichment failed
+            log_print(f"  [Apollo] Enriching person {len(contacts) + 1}/{APOLLO_MAX_ENRICH}: {first} {last} (enrichment failed)")
+        
+        # Check for duplicates using the final name (enriched if available)
         key = (first.lower(), last.lower())
         if key in seen or not first:
             log_print(f"  [Apollo] Skip person (duplicate or no first name): first={first!r}, last={last!r}")
             continue
         seen.add(key)
-        person_id = (p.get("id") or "").strip() or None
-        log_print(f"  [Apollo] Enriching person {len(contacts) + 1}/{APOLLO_MAX_ENRICH}: {first} {last}")
-        time.sleep(APOLLO_ENRICH_DELAY)
-        enriched = apollo_enrich_person(api_key, first, last, domain, person_id=person_id)
-        # Use enriched person for full name and email when available (search often has obfuscated last_name only)
-        if enriched:
-            first = (enriched.get("first_name") or first or "").strip()
-            last = (enriched.get("last_name") or last or "").strip()
-            title = (enriched.get("title") or title or "").strip()
-            email = (enriched.get("email") or "").strip() or None
-            linkedin_url = (enriched.get("linkedin_url") or "").strip() or None
-        else:
-            email = None
-            linkedin_url = None
+        
         contact = {
             "first_name": first or None,
             "last_name": last or None,
@@ -672,7 +806,62 @@ def fetch_apollo_people(domain: str) -> Optional[List[Dict]]:
     return contacts
 
 
-def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str], apollo_data: Optional[List[Dict]] = None) -> Dict[str, Optional[str]]:
+def fetch_apollo_organization(domain: str) -> Optional[Dict]:
+    """
+    Fetch organization data from Apollo API by domain.
+    First searches for the organization, then enriches it to get detailed data including employee count.
+    Returns organization dict with estimated_num_employees and other company data.
+    """
+    api_key = os.getenv("APOLLO_API_KEY")
+    if not api_key:
+        log_print(f"  ⚠️  No APOLLO_API_KEY found in environment")
+        return None
+    
+    log_print(f"  [Apollo] Fetching organization data for domain={domain}")
+    org = apollo_search_organization(domain, api_key)
+    if not org or not isinstance(org, dict):
+        return None
+    
+    # Only extract estimated_num_employees to save credits
+    # Check search result first - if found, skip enrichment entirely
+    employees = None
+    estimated_employees = org.get("estimated_num_employees")
+    if estimated_employees:
+        if isinstance(estimated_employees, (int, float)) and estimated_employees > 0:
+            employees = int(estimated_employees)
+        elif isinstance(estimated_employees, str):
+            num_match = re.search(r'(\d+)', estimated_employees)
+            if num_match:
+                employees = int(num_match.group(1))
+    
+    # Only try enrichment if estimated_num_employees not found in search result
+    # This avoids unnecessary enrichment calls and credit usage
+    if not employees:
+        org_id = org.get("id")
+        if org_id and domain:
+            log_print(f"  [Apollo] estimated_num_employees not in search result, trying enrichment...")
+            enriched_org = apollo_enrich_organization(org_id=org_id, domain=domain, api_key=api_key)
+            if enriched_org and isinstance(enriched_org, dict):
+                # Only extract estimated_num_employees from enriched data (ignore growth fields)
+                enriched_estimated = enriched_org.get("estimated_num_employees")
+                if enriched_estimated:
+                    if isinstance(enriched_estimated, (int, float)) and enriched_estimated > 0:
+                        employees = int(enriched_estimated)
+                    elif isinstance(enriched_estimated, str):
+                        num_match = re.search(r'(\d+)', enriched_estimated)
+                        if num_match:
+                            employees = int(num_match.group(1))
+    
+    # Return minimal dict with only estimated_num_employees (no growth fields or other data)
+    if employees:
+        log_print(f"  ✅ Apollo: Found estimated_num_employees={employees} for {domain}")
+        return {"estimated_num_employees": employees}
+    else:
+        log_print(f"  ⚠️  Apollo: estimated_num_employees not found for {domain}")
+        return None
+
+
+def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str], apollo_data: Optional[List[Dict]] = None, apollo_org_data: Optional[Dict] = None) -> Dict[str, Optional[str]]:
     result: Dict[str, Optional[str]] = {
         "company": company,
         "url": url,
@@ -685,6 +874,8 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         "pages_crawled": ", ".join(pages_crawled[:10]) if pages_crawled else None,
         "Apollo_Contacts": None,
         "apollo_people_names": None,
+        "headcount": None,
+        "employees": None,
     }
 
     if heuristics.get("products_raw"):
@@ -751,6 +942,28 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
                 result["apollo_people_names"] = "; ".join(names[:50])
         except Exception as e:
             log_print(f"  ⚠️  Error parsing Apollo contacts: {e}")
+
+    # Extract only estimated_num_employees from Apollo organization data
+    if apollo_org_data and isinstance(apollo_org_data, dict):
+        try:
+            estimated_employees = apollo_org_data.get("estimated_num_employees")
+            if estimated_employees:
+                # Convert to int if it's a number
+                if isinstance(estimated_employees, (int, float)) and estimated_employees > 0:
+                    result["headcount"] = int(estimated_employees)
+                    result["employees"] = int(estimated_employees)
+                    log_print(f"  ✅ Extracted estimated_num_employees from Apollo: {result['headcount']}")
+                elif isinstance(estimated_employees, str):
+                    # Try to extract number from string
+                    num_match = re.search(r'(\d+)', str(estimated_employees))
+                    if num_match:
+                        result["headcount"] = int(num_match.group(1))
+                        result["employees"] = int(num_match.group(1))
+                        log_print(f"  ✅ Extracted estimated_num_employees from Apollo (string): {result['headcount']}")
+            else:
+                log_print(f"  ⚠️  estimated_num_employees not found in Apollo org data")
+        except Exception as e:
+            log_print(f"  ⚠️  Error extracting estimated_num_employees from Apollo org data: {e}")
 
     return result
 
@@ -856,7 +1069,8 @@ def main():
         log_print(f"  Running LLM analysis...")
         # Run LLM and Apollo in parallel to save time
         import concurrent.futures
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as executor:
+        domain = extract_domain_from_url(url)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
             llm_future = executor.submit(
                 llm_summarize,
                 heur.get("page_text_sample") or "",
@@ -865,11 +1079,12 @@ def main():
                 max_tokens=args.llm_max_tokens,
                 context_chars=args.llm_context_chars,
             )
-            domain = extract_domain_from_url(url)
-            apollo_future = executor.submit(fetch_apollo_people, domain)
+            apollo_people_future = executor.submit(fetch_apollo_people, domain)
+            apollo_org_future = executor.submit(fetch_apollo_organization, domain)
             
             llm = llm_future.result()
-            apollo_data = apollo_future.result()
+            apollo_data = apollo_people_future.result()
+            apollo_org_data = apollo_org_future.result()
         
         if llm:
             log_print(f"  ✅ LLM analysis complete")
@@ -877,10 +1092,15 @@ def main():
             log_print(f"  ⚠️  LLM analysis skipped (no API key or error)")
         
         if apollo_data:
-            log_print(f"  ✅ Apollo data retrieved")
+            log_print(f"  ✅ Apollo people data retrieved")
         else:
-            log_print(f"  ⚠️  Apollo data skipped (no API key or error)")
-        results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data))
+            log_print(f"  ⚠️  Apollo people data skipped (no API key or error)")
+        
+        if apollo_org_data:
+            log_print(f"  ✅ Apollo organization data retrieved")
+        else:
+            log_print(f"  ⚠️  Apollo organization data skipped (no API key or error)")
+        results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data, apollo_org_data))
         log_print(f"  ✅ Completed: {company}")
 
     log_print(f"\n📝 Writing results...")
