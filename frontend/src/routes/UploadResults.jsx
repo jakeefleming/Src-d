@@ -13,6 +13,29 @@ function UploadResults() {
   const [upload, setUpload] = useState(null);
   const [results, setResults] = useState([]);
   const [loading, setLoading] = useState(true);
+  
+  // EBITDA per employee setting (default $200,000) - sync with Targets page
+  const [ebitdaPerEmployee, setEbitdaPerEmployee] = useState(() => {
+    const saved = localStorage.getItem('ebitdaPerEmployee');
+    return saved ? parseFloat(saved) : 200000;
+  });
+  
+  // Update when localStorage changes
+  useEffect(() => {
+    const handleStorageChange = () => {
+      const saved = localStorage.getItem('ebitdaPerEmployee');
+      if (saved) {
+        setEbitdaPerEmployee(parseFloat(saved));
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    // Also check on mount/update
+    const saved = localStorage.getItem('ebitdaPerEmployee');
+    if (saved) {
+      setEbitdaPerEmployee(parseFloat(saved));
+    }
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   const loadUpload = useCallback(async () => {
     try {
@@ -119,6 +142,60 @@ function UploadResults() {
             </Button>
           </div>
 
+          {/* EBITDA Per Employee Setting */}
+          {results.some(r => {
+            const headcount = r.headcount || r.employees || r.estimated_num_employees;
+            return headcount && (typeof headcount === 'number' ? headcount > 0 : parseInt(String(headcount).replace(/[^0-9]/g, ''), 10) > 0);
+          }) && (
+            <div className="mb-6 bg-white rounded-xl shadow p-4 sm:p-6">
+              <div className="flex items-center gap-4">
+                <label className="text-sm font-medium text-gray-700 whitespace-nowrap">
+                  Estimated EBITDA per Employee:
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="text-gray-600">$</span>
+                  <input
+                    type="text"
+                    value={ebitdaPerEmployee.toLocaleString()}
+                    onChange={(e) => {
+                      // Remove commas and parse the number
+                      const cleaned = e.target.value.replace(/,/g, '');
+                      const val = parseFloat(cleaned);
+                      if (!isNaN(val) && val >= 0) {
+                        setEbitdaPerEmployee(val);
+                        localStorage.setItem('ebitdaPerEmployee', val.toString());
+                      } else if (cleaned === '' || cleaned === '-') {
+                        // Allow empty or just minus sign while typing
+                        setEbitdaPerEmployee(0);
+                        localStorage.setItem('ebitdaPerEmployee', '0');
+                      }
+                    }}
+                    onBlur={(e) => {
+                      // Ensure we have a valid number on blur
+                      const cleaned = e.target.value.replace(/,/g, '');
+                      const val = parseFloat(cleaned);
+                      if (isNaN(val) || val < 0) {
+                        setEbitdaPerEmployee(200000);
+                        localStorage.setItem('ebitdaPerEmployee', '200000');
+                      }
+                    }}
+                    className="w-40 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-1.5 text-sm"
+                    placeholder="200,000"
+                  />
+                  <button
+                    onClick={() => {
+                      setEbitdaPerEmployee(200000);
+                      localStorage.setItem('ebitdaPerEmployee', '200000');
+                    }}
+                    className="text-xs text-blue-600 hover:text-blue-800 underline"
+                  >
+                    Reset to $200K
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           <div className="results-grid">
             {results.map((result, index) => {
               const apolloContacts = parseApolloContacts(result.Apollo_Contacts);
@@ -182,6 +259,33 @@ function UploadResults() {
                           <label className="text-sm font-medium text-gray-600">Location</label>
                           <p className="mt-1 text-gray-900">{result.location || 'Not specified'}</p>
                         </div>
+                        {(() => {
+                          const headcount = result.headcount || result.employees || result.estimated_num_employees;
+                          const headcountNum = typeof headcount === 'number' ? headcount : 
+                                             (typeof headcount === 'string' && headcount.trim() ? 
+                                              parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
+                          if (headcountNum && headcountNum > 0) {
+                            const ebitda = headcountNum * ebitdaPerEmployee;
+                            return (
+                              <>
+                                <div>
+                                  <label className="text-sm font-medium text-gray-600">Estimated Employees</label>
+                                  <p className="mt-1 text-gray-900">{headcountNum.toLocaleString()}</p>
+                                </div>
+                                <div>
+                                  <label className="text-sm font-medium text-gray-600">Estimated EBITDA</label>
+                                  <p className="mt-1 text-gray-900 font-semibold">
+                                    ${(ebitda / 1000000).toFixed(1)}M
+                                    <span className="text-xs font-normal text-gray-500 ml-2">
+                                      ({headcountNum.toLocaleString()} × ${(ebitdaPerEmployee / 1000).toFixed(0)}K)
+                                    </span>
+                                  </p>
+                                </div>
+                              </>
+                            );
+                          }
+                          return null;
+                        })()}
                       </div>
                     </div>
                     {result.products && (

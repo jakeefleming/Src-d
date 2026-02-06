@@ -42,6 +42,29 @@ function CompanyProfile() {
   const [deleting, setDeleting] = useState(false);
   const [isReachOutOpen, setIsReachOutOpen] = useState(false);
   const [activeContactId, setActiveContactId] = useState('');
+  
+  // EBITDA per employee setting (default $200,000) - sync with Targets page
+  const [ebitdaPerEmployee, setEbitdaPerEmployee] = useState(() => {
+    const saved = localStorage.getItem('ebitdaPerEmployee');
+    return saved ? parseFloat(saved) : 200000;
+  });
+  
+  // Update when localStorage changes (from Targets page)
+  useEffect(() => {
+    const handleStorageChange = () => {
+      const saved = localStorage.getItem('ebitdaPerEmployee');
+      if (saved) {
+        setEbitdaPerEmployee(parseFloat(saved));
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+    // Also check on mount/update
+    const saved = localStorage.getItem('ebitdaPerEmployee');
+    if (saved) {
+      setEbitdaPerEmployee(parseFloat(saved));
+    }
+    return () => window.removeEventListener('storage', handleStorageChange);
+  }, []);
 
   // Load targets and find the matching one
   useEffect(() => {
@@ -250,6 +273,15 @@ function CompanyProfile() {
     : Array.isArray(scraped.highlights)
       ? scraped.highlights
       : [];
+  // Extract headcount as a number for EBITDA calculation
+  const headcountValue = target.headcount || scraped.headcount || scraped.employees || scraped.estimated_num_employees || null;
+  const headcountNum = typeof headcountValue === 'number' ? headcountValue : 
+                       (typeof headcountValue === 'string' && headcountValue.trim() ? 
+                        parseInt(headcountValue.replace(/[^0-9]/g, ''), 10) : null);
+  
+  // Calculate EBITDA estimate: employees * ebitdaPerEmployee (from localStorage)
+  const ebitdaEstimate = headcountNum && headcountNum > 0 ? headcountNum * ebitdaPerEmployee : null;
+  
   const company = {
     name: target.name,
     industry: target.industry || scraped.industry || scraped.sector || 'Uncategorized',
@@ -257,7 +289,9 @@ function CompanyProfile() {
     summary: target.description || scraped.description || scraped.summary || scraped.products || 'No description available.',
     website: target.website || scraped.website || scraped.url || '',
     revenue: target.revenue || scraped.revenue || scraped.revenue_range || '',
-    headcount: target.headcount || scraped.headcount || scraped.employees || '',
+    headcount: headcountValue,
+    headcountNum: headcountNum,
+    ebitdaEstimate: ebitdaEstimate,
     keyHighlights,
     scrapedData: target.scrapedData || null,
   };
@@ -353,6 +387,57 @@ function CompanyProfile() {
           </div>
         </div>
 
+        {/* EBITDA Per Employee Setting */}
+        {company.headcountNum && company.headcountNum > 0 && (
+          <div className="bg-white rounded-xl shadow p-4 sm:p-6 mb-6">
+            <div className="flex items-center gap-4">
+              <label className="text-sm font-medium text-gray-700 whitespace-nowrap">
+                Estimated EBITDA per Employee:
+              </label>
+              <div className="flex items-center gap-2">
+                <span className="text-gray-600">$</span>
+                <input
+                  type="text"
+                  value={ebitdaPerEmployee.toLocaleString()}
+                  onChange={(e) => {
+                    // Remove commas and parse the number
+                    const cleaned = e.target.value.replace(/,/g, '');
+                    const val = parseFloat(cleaned);
+                    if (!isNaN(val) && val >= 0) {
+                      setEbitdaPerEmployee(val);
+                      localStorage.setItem('ebitdaPerEmployee', val.toString());
+                    } else if (cleaned === '' || cleaned === '-') {
+                      // Allow empty or just minus sign while typing
+                      setEbitdaPerEmployee(0);
+                      localStorage.setItem('ebitdaPerEmployee', '0');
+                    }
+                  }}
+                  onBlur={(e) => {
+                    // Ensure we have a valid number on blur
+                    const cleaned = e.target.value.replace(/,/g, '');
+                    const val = parseFloat(cleaned);
+                    if (isNaN(val) || val < 0) {
+                      setEbitdaPerEmployee(200000);
+                      localStorage.setItem('ebitdaPerEmployee', '200000');
+                    }
+                  }}
+                  className="w-40 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-1.5 text-sm"
+                  placeholder="200,000"
+                />
+                <button
+                  onClick={() => {
+                    setEbitdaPerEmployee(200000);
+                    localStorage.setItem('ebitdaPerEmployee', '200000');
+                  }}
+                  className="text-xs text-blue-600 hover:text-blue-800 underline"
+                >
+                  Reset to $200K
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* Company Details Section */}
         <div className="bg-white rounded-xl shadow p-6 mb-6">
           <h2 className="text-lg font-semibold text-gray-900 mb-4">Company Details</h2>
@@ -384,6 +469,23 @@ function CompanyProfile() {
               <div>
                 <label className="text-sm font-medium text-gray-600">Revenue</label>
                 <p className="mt-1 text-gray-900">{company.revenue}</p>
+              </div>
+            )}
+            {company.headcountNum && company.headcountNum > 0 && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Estimated Employees</label>
+                <p className="mt-1 text-gray-900">{company.headcountNum.toLocaleString()}</p>
+              </div>
+            )}
+            {company.ebitdaEstimate && (
+              <div>
+                <label className="text-sm font-medium text-gray-600">Estimated EBITDA</label>
+                <p className="mt-1 text-gray-900 font-semibold">
+                  ${(company.ebitdaEstimate / 1000000).toFixed(1)}M
+                  <span className="text-xs font-normal text-gray-500 ml-2">
+                    ({company.headcountNum.toLocaleString()} × ${(ebitdaPerEmployee / 1000).toFixed(0)}K)
+                  </span>
+                </p>
               </div>
             )}
             {company.scrapedData && (
