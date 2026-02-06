@@ -1,5 +1,45 @@
-From this investment thesis, find the most important information and set it up in a CSV file with the following columns:
+You are extracting investment criteria from a Private Equity investment thesis. Extract as much relevant information as possible into CSV format.
 
+COLUMNS (extract ALL that apply):
 Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics,Description
 
-Leave any column empty if the thesis does not provide enough information for it. Do not guess or use placeholders like N/A or Unknown.
+EXTRACTION GUIDELINES:
+
+1. **Industry / Sector**: Extract target industries, verticals, or sectors. Include related terms.
+   - "manufacturing companies" → "Manufacturing"
+   - "B2B software" → "Software; Technology; B2B SaaS"
+   - "industrial services" → "Industrial; Services; Manufacturing"
+
+2. **Business Model**: How the target company makes money.
+   - "recurring revenue" → "Recurring revenue; Subscription"
+   - "contract manufacturing" → "Contract manufacturing; B2B"
+   - "software licenses" → "Software licensing; SaaS"
+
+3. **EBITDA ($M)** and **Revenue ($M)**: Use ranges like "5-25" or "10-50". Extract from phrases like:
+   - "lower middle market" → EBITDA: "3-15", Revenue: "10-75"
+   - "middle market" → EBITDA: "10-50", Revenue: "50-250"
+   - "$5-20M EBITDA" → EBITDA: "5-20"
+
+4. **Ownership type**: Target ownership structures.
+   - "founder-owned" → "Founder-owned"
+   - "family businesses" → "Family-owned"
+   - "corporate carve-outs" → "Corporate carve-out"
+   - "independent" → "Founder-owned; Family-owned"
+
+5. **HQ Country**: Geographic focus. Use semicolons for multiple.
+   - "North America" → "USA; Canada"
+   - "DACH region" → "Germany; Austria; Switzerland"
+   - "Western Europe" → "Germany; France; UK; Netherlands"
+
+6. **Revenue Characteristics**: Quality indicators mentioned.
+   - "sticky customers" → "High retention; Sticky revenue"
+   - "long-term contracts" → "Contracted revenue; Long-term agreements"
+   - "diversified customer base" → "Diversified customers; No concentration"
+
+7. **Description**: Summarize the ideal target company profile in 1-2 sentences. Include key attributes, competitive advantages sought, and any specific criteria mentioned.
+
+IMPORTANT:
+- INFER reasonable values from context (e.g., "lower middle market" implies certain revenue/EBITDA ranges)
+- Use semicolons to separate multiple values in a cell
+- The Description field should ALWAYS be filled with a summary of the investment criteria
+- Only leave a field empty if there is truly NO relevant information

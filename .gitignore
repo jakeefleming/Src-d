@@ -22,3 +22,5 @@ in_progress/venv/
 /node_modules
 /in_progress/temp/
 /node_modules
+/algorithm/venv/
+/algorithm/__pycache__/

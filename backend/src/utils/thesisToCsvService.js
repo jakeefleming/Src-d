@@ -47,7 +47,16 @@ export async function thesisToCsv(thesisText) {
     messages: [
       {
         role: 'system',
-        content: 'You are a precise data extraction assistant. Output ONLY valid CSV with the exact column headers requested. Use semicolons to separate multiple values within a single cell (e.g. "USA; Canada" for HQ Country). Use ranges like "5-25" for EBITDA and Revenue when appropriate. IMPORTANT: Leave any column empty if the thesis does not provide enough information for it—do not guess or use placeholders like "N/A" or "Unknown".',
+        content: `You are a Private Equity investment criteria extraction assistant. Output ONLY valid CSV with the exact column headers requested.
+
+RULES:
+- Use semicolons to separate multiple values within a cell (e.g. "USA; Canada")
+- Use ranges like "5-25" for EBITDA and Revenue
+- INFER reasonable values from context (e.g., "lower middle market" implies EBITDA 3-15, Revenue 10-75)
+- The Description field should ALWAYS contain a 1-2 sentence summary of the ideal target profile
+- Include related terms for Industry (e.g., "manufacturing" → "Manufacturing; Industrial")
+- Be aggressive about extracting information - if something is implied, include it
+- Only leave fields empty if there is truly NO relevant information in the thesis`,
       },
       { role: 'user', content: userMessage },
     ],

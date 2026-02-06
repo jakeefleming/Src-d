@@ -24,6 +24,36 @@ from sklearn.metrics.pairwise import cosine_similarity
 from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.preprocessing import MultiLabelBinarizer
 
+# Industry synonyms/related terms for partial matching (Fix 4)
+# When a company has one of these industries, we expand it with related terms
+INDUSTRY_RELATED_TERMS = {
+    "manufacturing": "manufacturing industrial production factory fabrication machinery equipment",
+    "aerospace": "aerospace aviation aircraft flight defense military space",
+    "defense": "defense military aerospace security government contractor weapons",
+    "robotics": "robotics automation manufacturing technology machinery industrial",
+    "cybersecurity": "cybersecurity security technology software defense protection",
+    "technology": "technology software hardware computing digital innovation",
+    "industrial": "industrial manufacturing machinery equipment production",
+    "automotive": "automotive manufacturing vehicles transportation machinery",
+    "healthcare": "healthcare medical life sciences pharmaceutical biotech",
+    "software": "software technology computing digital saas applications",
+    "electronics": "electronics technology hardware manufacturing components",
+}
+
+def expand_industry_text(industry):
+    """Expand industry with related terms for partial matching."""
+    if not industry or not isinstance(industry, str):
+        return str(industry or "")
+    industry_lower = industry.lower().strip()
+    # Find matching related terms
+    expansions = []
+    for key, related in INDUSTRY_RELATED_TERMS.items():
+        if key in industry_lower or industry_lower in key:
+            expansions.append(related)
+    if expansions:
+        return f"{industry} {' '.join(expansions)}"
+    return industry
+
 # Column groups from algorithm - map to algorithm column names
 ALGO_COLUMNS = {
     "num": ["EBITDA ($M)", "Revenue ($M)"],
@@ -34,6 +64,16 @@ ALGO_COLUMNS = {
     "desc_text": ["Description"],
     "revchar_text": ["Revenue Characteristics"],
 }
+# WEIGHTS = {
+#     "num": 0.05,
+#     "ownership": 0.05,
+#     "country": 0.1,
+#     "industry_text": 0.20,
+#     "model_text": 0.25,
+#     "desc_text": 0.25,
+#     "revchar_text": 0.1,
+# }
+
 WEIGHTS = {
     "num": 0.05,
     "ownership": 0.05,
@@ -120,20 +160,32 @@ def companies_to_dataframe(companies):
         name = c.get("name") or c.get("company") or c.get("company_name") or f"Company {i+1}"
         desc = c.get("description") or c.get("summary") or c.get("products") or ""
         industry = c.get("industry") or c.get("industry_sector") or c.get("sector") or ""
-        biz = c.get("business_model") or c.get("businessModel") or ""
-        revchar = c.get("revenue_characteristics") or c.get("Revenue Characteristics") or ""
+        biz = c.get("business_model") or c.get("businessModel") or c.get("business") or ""
+        revchar = c.get("revenue_characteristics") or c.get("Revenue Characteristics") or c.get("revenueCharacteristics") or ""
+        ownership = c.get("ownership") or c.get("Ownership type") or c.get("ownershipType") or ""
+        country = c.get("country") or c.get("location") or c.get("HQ Country") or c.get("hq_country") or ""
+        ebitda = _safe_str(c.get("ebitda") or c.get("EBITDA ($M)") or c.get("ebitda_range") or "")
+        revenue = _safe_str(c.get("revenue") or c.get("Revenue ($M)") or c.get("revenue_range") or "")
+        
         # Combined profile: always non-empty so each company is discriminable
-        profile = " ".join(filter(None, [industry, biz, desc, revchar, name]))
+        # Include all available text for richer comparison
+        profile_parts = [industry, biz, desc, revchar, name]
+        if country:
+            profile_parts.append(f"located in {country}")
+        if ownership:
+            profile_parts.append(f"{ownership} company")
+        profile = " ".join(filter(None, profile_parts))
+        
         rows.append({
             "ID": i + 1,
             "Company Name": name,
             "Website": c.get("website") or c.get("url") or "",
             "Industry / Sector": industry,
             "Business Model": biz,
-            "EBITDA ($M)": _safe_str(c.get("ebitda") or c.get("EBITDA ($M)") or ""),
-            "Revenue ($M)": _safe_str(c.get("revenue") or c.get("Revenue ($M)") or ""),
-            "Ownership type": c.get("ownership") or c.get("Ownership type") or "Unknown",
-            "HQ Country": c.get("country") or c.get("location") or c.get("HQ Country") or "Unknown",
+            "EBITDA ($M)": ebitda,
+            "Revenue ($M)": revenue,
+            "Ownership type": ownership,  # Empty string if unknown (not "Unknown")
+            "HQ Country": country,  # Empty string if unknown
             "Revenue Characteristics": revchar,
             "Description": desc if desc else profile,  # Use profile when description empty
             "_profile": profile,
@@ -230,21 +282,16 @@ def main():
     combined.insert(0, "ID", range(len(combined)))
 
     # Debug: print dataframes
-    print("\nCompanies dataframe columns:", file=sys.stderr)
-    print(companies_df.columns.tolist(), file=sys.stderr)
-    
-    print("\nCombined dataframe columns:", file=sys.stderr)
-    print(combined.columns.tolist(), file=sys.stderr)
-    
-    # Show Industry column specifically
-    if "Industry / Sector" in combined.columns:
-        print("\nIndustry / Sector column values:", file=sys.stderr)
-        for i, val in enumerate(combined["Industry / Sector"].tolist()):
-            label = "THESIS" if i == 0 else f"Company {i}"
-            print(f"  {label}: {repr(val)}", file=sys.stderr)
-    else:
-        print("\nWARNING: 'Industry / Sector' column NOT in combined dataframe!", file=sys.stderr)
-        print("Available columns:", combined.columns.tolist(), file=sys.stderr)
+   #
+    # Show Industry column specifically (uncomment to enable debug)
+    # if "Industry / Sector" in combined.columns:
+    #     print("\nIndustry / Sector column values:", file=sys.stderr)
+    #     for i, val in enumerate(combined["Industry / Sector"].tolist()):
+    #         label = "THESIS" if i == 0 else f"Company {i}"
+    #         print(f"  {label}: {repr(val)}", file=sys.stderr)
+    # else:
+    #     print("\nWARNING: 'Industry / Sector' column NOT in combined dataframe!", file=sys.stderr)
+    #     print("Available columns:", combined.columns.tolist(), file=sys.stderr)
 
     # Ensure Description is never empty – use combined profile for matching
     text_cols = [c for c in ["Industry / Sector", "Business Model", "Revenue Characteristics"] if c in combined.columns]
@@ -260,6 +307,14 @@ def main():
     if "Description" not in combined.columns:
         combined["Description"] = "general"
     combined["Description"] = combined["Description"].fillna("").astype(str).replace("", "general")
+
+    # Fix 4: Expand industry text with related terms for partial matching
+    if "Industry / Sector" in combined.columns:
+        combined["Industry / Sector Expanded"] = combined["Industry / Sector"].apply(expand_industry_text)
+        # Debug: show expanded industry values (uncomment to enable)
+        # for i, val in enumerate(combined["Industry / Sector Expanded"].head(3).tolist()):
+        #     label = "THESIS" if i == 0 else f"Company {i}"
+        #     print(f"  {label}: {val[:80]}..." if len(str(val)) > 80 else f"  {label}: {val}", file=sys.stderr)
 
     # Normalize ownership: "independent" = Founder-owned; family-owned
     if "Ownership type" in combined.columns:
@@ -320,8 +375,15 @@ def main():
                 return
         elif gtype == "categorical":
             X = combined[cols[0]]
+            # Skip if all values are empty lists
+            non_empty = X.apply(lambda x: len(x) > 0 if isinstance(x, list) else bool(x))
+            if not non_empty.any():
+                return
             trans = MLBBinarizer()
             mat = trans.fit_transform(X)
+            # Skip if binarizer produced 0 features (all empty)
+            if mat.shape[1] == 0:
+                return
         else:  # text
             X = combined[cols].fillna("").astype(str)
             if isinstance(X, pd.DataFrame) and X.shape[1] > 1:
@@ -342,7 +404,9 @@ def main():
     run_group("num", ["EBITDA ($M)", "Revenue ($M)"], "numeric")
     run_group("ownership", ["Ownership type"], "categorical")
     run_group("country", ["HQ Country"], "categorical")
-    run_group("industry_text", ["Industry / Sector"], "text")
+    # Use expanded industry text for partial matching (Fix 4)
+    industry_col = "Industry / Sector Expanded" if "Industry / Sector Expanded" in combined.columns else "Industry / Sector"
+    run_group("industry_text", [industry_col], "text")
     run_group("model_text", ["Business Model"], "text")
     run_group("desc_text", ["Description"], "text")
     run_group("revchar_text", ["Revenue Characteristics"], "text")
@@ -363,8 +427,8 @@ def main():
     if not feature_group_matrices:
         company_names = [c.get("name") or c.get("company") or c.get("company_name") or f"Company {i+1}"
                         for i, c in enumerate(companies)]
-        scores = {name: 50.0 for name in company_names}  # Neutral score when no data to differentiate
-        print(json.dumps({"scores": scores}))
+       # scores = {name: 50.0 for name in company_names}  # Neutral score when no data to differentiate
+        #print(json.dumps({"scores": scores}))
         sys.exit(0)
 
     n_samples = combined.shape[0]
@@ -377,16 +441,50 @@ def main():
         w = weights.get(group_name, 0)
         if w <= 0:
             continue
+        
         thesis_grp = group_matrix[thesis_idx : thesis_idx + 1]
         grp_sim = cosine_similarity(group_matrix, thesis_grp).ravel()
         companies_grp_sim = grp_sim[1:]
         variance = companies_grp_sim.max() - companies_grp_sim.min()
+        
+        # If thesis has no content (all companies have ~0 similarity to thesis),
+        # use inter-company comparison instead - compare to centroid of companies
+        if variance < 1e-9 and companies_grp_sim.max() < 0.1:
+            # Thesis field is empty - use centroid-based scoring for differentiation
+            companies_matrix = group_matrix[1:]  # Exclude thesis row
+            if companies_matrix.shape[0] > 1:
+                # Compute centroid of all companies
+                centroid = companies_matrix.mean(axis=0)
+                if hasattr(centroid, 'A'):  # sparse matrix
+                    centroid = centroid.A
+                centroid = np.asarray(centroid).reshape(1, -1)
+                # Compare each company to the centroid
+                centroid_sim = cosine_similarity(companies_matrix, centroid).ravel()
+                centroid_variance = centroid_sim.max() - centroid_sim.min()
+                if centroid_variance > 1e-9:
+                    # Normalize to 0-1 range and use as differentiation
+                    norm_sim = (centroid_sim - centroid_sim.min()) / centroid_variance
+                    # Add to weighted similarities (companies only, thesis gets 0)
+                    grp_sim = np.concatenate([[0], norm_sim])
+                    weighted_similarities += (w * 0.5) * grp_sim  # Half weight for centroid comparison
+                    total_used_weight += w * 0.5
+                    used_weights[group_name] = w * 0.5
+                    continue
+            continue  # Skip if can't compute centroid comparison
+        
         if variance < 1e-9:
             continue  # Skip – no discriminative power
+        
         weighted_similarities += w * grp_sim
         total_used_weight += w
         used_weights[group_name] = w
 
+    # Debug: show which feature groups are being used
+    # print(f"\n=== FEATURE GROUPS USED ===", file=sys.stderr)
+    # print(f"Groups with matrices: {list(feature_group_matrices.keys())}", file=sys.stderr)
+    # print(f"Groups actually used (with variance): {list(used_weights.keys())}", file=sys.stderr)
+    # print(f"Total weight used: {total_used_weight:.2f}", file=sys.stderr)
+    
     # Normalize if we skipped groups (so weights still sum to 1)
     if total_used_weight > 1e-9 and total_used_weight < 0.99:
         weighted_similarities /= total_used_weight
@@ -412,13 +510,22 @@ def main():
         rn = (richness - richness.min()) / (richness.max() - richness.min())
         companies_scores += 0.002 * rn
 
+    # Debug: show raw scores before scaling (uncomment to enable)
+    # print(f"\n=== RAW SCORES (before scaling) ===", file=sys.stderr)
+    # for name, score in zip(company_names, companies_scores):
+    #     print(f"  {name}: {score:.4f}", file=sys.stderr)
+    # print(f"Min: {companies_scores.min():.4f}, Max: {companies_scores.max():.4f}", file=sys.stderr)
+    
     # Scale to 0-100: use relative ranking when there's variance, else absolute similarity
     gamma = 0.6
     denom = companies_scores.max() - companies_scores.min()
     if denom > 1e-9:  # Meaningful variance – rank relative to best/worst in batch
         norm = (companies_scores - companies_scores.min()) / denom
         boosted = np.power(norm, gamma)
-        scaled = 40 + 60 * boosted
+
+        # Option to just do normal scaling to 0-100
+        scaled = 100 * boosted
+        #scaled = 40 + 60 * boosted
     else:
         # All companies identical – use absolute similarity, cap at 85% (can't differentiate)
         raw_clipped = np.clip(companies_scores, 0, 1)
