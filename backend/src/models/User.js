@@ -6,11 +6,12 @@ const userSchema = new mongoose.Schema(
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { 
       type: String, 
-      required: function() { return !this.googleId; }, // Only required if not using Google auth
+      required: function() { return !this.googleId && !this.microsoftId; }, // Only required if not using OAuth auth
       minlength: 6, 
       select: false 
     },
     googleId: { type: String, default: null, sparse: true, index: true }, // For Google Sign-In
+    microsoftId: { type: String, default: null, sparse: true, index: true }, // For Microsoft Sign-In
     companyName: { type: String, default: '' },
     companyHeadcount: { type: Number, min: 0 },
     totalCapital: { type: String, default: '' }, // store as string with M suffix for now
@@ -31,6 +32,11 @@ const userSchema = new mongoose.Schema(
     gmailRefreshToken: { type: String, default: null, select: false },
     gmailTokenExpiresAt: { type: Date, default: null },
     gmailEmail: { type: String, default: null },
+    // Outlook OAuth integration
+    outlookAccessToken: { type: String, default: null, select: false },
+    outlookRefreshToken: { type: String, default: null, select: false },
+    outlookTokenExpiresAt: { type: Date, default: null },
+    outlookEmail: { type: String, default: null },
   },
   { timestamps: true }
 );

@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import crypto from 'crypto';
 import { sendPasswordResetEmail } from '../utils/emailService.js';
 import { getAuthUrl, verifyState, getUserInfoFromCode } from '../utils/googleAuthService.js';
+import { getAuthUrl as getMicrosoftAuthUrl, verifyState as verifyMicrosoftState, getUserInfoFromCode as getMicrosoftUserInfoFromCode } from '../utils/microsoftAuthService.js';
 
 const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '7d';
@@ -238,6 +239,90 @@ export async function handleGoogleSignInCallback(req, res, next) {
     res.redirect(`${frontendUrl}/auth/callback?token=${token}&user=${encodeURIComponent(JSON.stringify(user.toJSON()))}`);
   } catch (error) {
     console.error('Google Sign-In callback failed:', error);
+    res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=signin_failed`);
+  }
+}
+
+/**
+ * Get Microsoft Sign-In OAuth URL
+ */
+export async function getMicrosoftSignInUrl(req, res, next) {
+  try {
+    const { url, state } = getMicrosoftAuthUrl();
+    res.json({ authUrl: url, state });
+  } catch (error) {
+    console.error('Failed to generate Microsoft Sign-In URL:', error);
+    res.status(500).json({ 
+      message: error.message || 'Failed to generate Microsoft Sign-In URL',
+      error: 'Microsoft OAuth credentials not configured. Please check your .env file.'
+    });
+  }
+}
+
+/**
+ * Handle Microsoft Sign-In OAuth callback
+ */
+export async function handleMicrosoftSignInCallback(req, res, next) {
+  try {
+    const { code, state } = req.query;
+    
+    if (!code) {
+      return res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=no_code`);
+    }
+
+    // Verify state
+    const stateData = verifyMicrosoftState(state);
+    if (!stateData) {
+      return res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=invalid_state`);
+    }
+
+    // Get user info from Microsoft (includes tokens for Outlook)
+    const microsoftUser = await getMicrosoftUserInfoFromCode(code);
+    
+    // Find or create user
+    let user = await User.findOne({ 
+      $or: [
+        { microsoftId: microsoftUser.microsoftId },
+        { email: microsoftUser.email }
+      ]
+    });
+
+    if (user) {
+      // User exists - update Microsoft ID and Outlook tokens if not set
+      if (!user.microsoftId) {
+        user.microsoftId = microsoftUser.microsoftId;
+      }
+      // Update Outlook tokens if we got them from sign-in
+      if (microsoftUser.accessToken && microsoftUser.refreshToken) {
+        user.outlookAccessToken = microsoftUser.accessToken;
+        user.outlookRefreshToken = microsoftUser.refreshToken;
+        user.outlookTokenExpiresAt = microsoftUser.expiresAt;
+        user.outlookEmail = microsoftUser.email;
+      }
+      await user.save();
+    } else {
+      // Create new user with Microsoft account and Outlook tokens
+      user = await User.create({
+        email: microsoftUser.email,
+        microsoftId: microsoftUser.microsoftId,
+        companyName: microsoftUser.name || '',
+        // Store Outlook tokens if we got them
+        outlookAccessToken: microsoftUser.accessToken || null,
+        outlookRefreshToken: microsoftUser.refreshToken || null,
+        outlookTokenExpiresAt: microsoftUser.expiresAt || null,
+        outlookEmail: microsoftUser.email || null,
+        // Password not required for Microsoft-authenticated users
+      });
+    }
+
+    // Generate JWT token
+    const token = generateToken(user._id);
+    
+    // Redirect to frontend with token
+    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    res.redirect(`${frontendUrl}/auth/callback?token=${token}&user=${encodeURIComponent(JSON.stringify(user.toJSON()))}`);
+  } catch (error) {
+    console.error('Microsoft Sign-In callback failed:', error);
     res.redirect(`${process.env.FRONTEND_URL || 'http://localhost:5173'}/login?error=signin_failed`);
   }
 }

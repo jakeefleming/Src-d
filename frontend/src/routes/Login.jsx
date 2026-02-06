@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { useAuthStore } from '../stores/authStore';
 import Button from '../components/Button';
-import { apiGetGoogleSignInUrl } from '../lib/auth.js';
+import { apiGetGoogleSignInUrl, apiGetMicrosoftSignInUrl } from '../lib/auth.js';
 import './Auth.css';
 
 function Login() {
@@ -14,6 +14,7 @@ function Login() {
     password: '',
   });
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [microsoftLoading, setMicrosoftLoading] = useState(false);
 
   useEffect(() => {
     // Check for OAuth callback errors
@@ -47,6 +48,17 @@ function Login() {
     } catch (err) {
       console.error('Failed to initiate Google Sign-In:', err);
       setGoogleLoading(false);
+    }
+  };
+
+  const handleMicrosoftSignIn = async () => {
+    try {
+      setMicrosoftLoading(true);
+      const { authUrl } = await apiGetMicrosoftSignInUrl();
+      window.location.href = authUrl;
+    } catch (err) {
+      console.error('Failed to initiate Microsoft Sign-In:', err);
+      setMicrosoftLoading(false);
     }
   };
 
@@ -94,7 +106,7 @@ function Login() {
           </div>
 
           <div className="auth-actions space-y-3">
-            <Button type="submit" disabled={loading || googleLoading} className="w-full">
+            <Button type="submit" disabled={loading || googleLoading || microsoftLoading} className="w-full">
               {loading ? 'Logging in...' : 'Log In'}
             </Button>
             
@@ -111,7 +123,7 @@ function Login() {
               type="button"
               variant="secondary"
               onClick={handleGoogleSignIn}
-              disabled={loading || googleLoading}
+              disabled={loading || googleLoading || microsoftLoading}
               className="w-full flex items-center justify-center gap-2"
             >
               {googleLoading ? (
@@ -137,6 +149,28 @@ function Login() {
                     />
                   </svg>
                   Sign in with Google
+                </>
+              )}
+            </Button>
+
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={handleMicrosoftSignIn}
+              disabled={loading || googleLoading || microsoftLoading}
+              className="w-full flex items-center justify-center gap-2"
+            >
+              {microsoftLoading ? (
+                'Connecting...'
+              ) : (
+                <>
+                  <svg className="w-5 h-5" viewBox="0 0 23 23" fill="none">
+                    <path fill="#F25022" d="M0 0h11v11H0z"/>
+                    <path fill="#7FBA00" d="M12 0h11v11H12z"/>
+                    <path fill="#00A4EF" d="M0 12h11v11H0z"/>
+                    <path fill="#FFB900" d="M12 12h11v11H12z"/>
+                  </svg>
+                  Sign in with Microsoft
                 </>
               )}
             </Button>
