@@ -154,6 +154,27 @@ def _has_content(val):
     return True
 
 
+def _locations_overlap(a, b):
+    """True if two location strings match (exact or one contains the other). No normalization."""
+    if not a or not b:
+        return False
+    a, b = str(a).strip(), str(b).strip()
+    return a == b or (a in b) or (b in a)
+
+
+def _location_lists_match(thesis_locations, company_locations):
+    """True if any thesis location overlaps any company location. Compares to all locations."""
+    if not thesis_locations or not company_locations:
+        return False
+    for t in thesis_locations:
+        if not t:
+            continue
+        for c in company_locations:
+            if _locations_overlap(t, c):
+                return True
+    return False
+
+
 def companies_to_dataframe(companies):
     """Convert companies list to dataframe with standardized column names."""
     rows = []
@@ -164,7 +185,12 @@ def companies_to_dataframe(companies):
         biz = c.get("business_model") or c.get("businessModel") or c.get("business") or ""
         revchar = c.get("revenue_characteristics") or c.get("Revenue Characteristics") or ""
         ownership = c.get("ownership") or c.get("Ownership type") or ""
-        country = c.get("country") or c.get("location") or c.get("HQ Country") or ""
+        raw_country = c.get("country") or c.get("location") or c.get("HQ Country") or ""
+        # Support multiple locations: list -> "Loc1; Loc2", string left as-is
+        if isinstance(raw_country, list):
+            country = "; ".join(str(x).strip() for x in raw_country if x)
+        else:
+            country = _safe_str(raw_country)
         ebitda = _safe_str(c.get("ebitda") or c.get("EBITDA ($M)") or "")
         revenue = _safe_str(c.get("revenue") or c.get("Revenue ($M)") or "")
         
@@ -362,7 +388,24 @@ def main():
         group_info = FEATURE_GROUPS.get(group_name)
         if not group_info:
             continue
-        
+
+        if group_name == "country" and "HQ Country" in combined.columns:
+            # Custom location matching: compare thesis to all company locations (no normalization).
+            # Similarity = 1 if any thesis location overlaps any company location, else 0.
+            thesis_locs = combined.iloc[0]["HQ Country"]
+            if not isinstance(thesis_locs, list):
+                thesis_locs = [thesis_locs] if thesis_locs else []
+            n_companies = len(company_names)
+            # Matrix: row 0 = thesis (dummy 1), row 1+i = 1 if company i matches else 0
+            custom = np.ones((1 + n_companies, 1))
+            for i in range(n_companies):
+                company_locs = combined.iloc[1 + i]["HQ Country"]
+                if not isinstance(company_locs, list):
+                    company_locs = [company_locs] if company_locs else []
+                custom[1 + i, 0] = 1.0 if _location_lists_match(thesis_locs, company_locs) else 0.0
+            feature_matrices[group_name] = custom
+            continue
+
         # Use expanded industry if available
         cols = group_info["columns"]
         if group_name == "industry_text" and "Industry / Sector Expanded" in combined.columns:
