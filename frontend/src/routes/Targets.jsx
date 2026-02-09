@@ -111,7 +111,7 @@ function Targets() {
   const { topTargets, loading, loadTopTargets, moveToPipeline, deleteTarget, rescoreTargets } = useTargetStore();
   const [industry, setIndustry] = useState('All');
   const [geo, setGeo] = useState('All');
-  const [sortBy, setSortBy] = useState('Geography');
+  const [sortBy, setSortBy] = useState('Fit Score');
   const [movingId, setMovingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [rescoring, setRescoring] = useState(false);
