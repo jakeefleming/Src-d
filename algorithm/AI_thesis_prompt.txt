@@ -1,5 +1,35 @@
-From this investment thesis, find the most important information and set it up in a csv file with the following columns:
-Convert the investment thesis below into a cvs file with the columns:
-csv Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics, Description
+Extract investment criteria from the thesis below into CSV format.
 
-Leave any column empty if the thesis does not provide enough information for it. Do not guess or use placeholders like N/A or Unknown.
+OUTPUT FORMAT (exactly this, with values filled in):
+Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics,Description
+[value or empty],[value or empty],[value or empty],[value or empty],[value or empty],[value or empty],[value or empty],[value or empty],[description]
+
+EXAMPLES:
+
+Input: "Looking for Ukrainian defense companies"
+Output:
+Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics,Description
+Defense,,,,,Ukraine,,Defense companies based in Ukraine
+
+Input: "B2B SaaS in North America with $5-20M ARR"
+Output:
+Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics,Description
+Software; Technology; SaaS,B2B; Subscription; SaaS,,,5-20,,USA; Canada,Recurring revenue; ARR,B2B SaaS companies in North America with $5-20M annual recurring revenue
+
+Input: "German manufacturing, founder-owned, $10-50M revenue"
+Output:
+Industry / Sector,Business Model,Hold Period (Years),EBITDA ($M),Revenue ($M),Ownership type,HQ Country,Revenue Characteristics,Description
+Manufacturing; Industrial,,,10-50,Founder-owned,Germany,,Founder-owned manufacturing companies in Germany with $10-50M revenue
+
+FIELD GUIDELINES:
+- Industry / Sector: defense, manufacturing, software, healthcare, aerospace, technology, etc.
+- Business Model: B2B, B2C, SaaS, subscription, contract manufacturing, services, etc.
+- HQ Country: Use country names. "Ukraine" not "Ukrainian". "USA; Canada" for North America.
+- EBITDA/Revenue: Use ranges like "5-25" or single values
+- Description: ALWAYS fill this with a 1-sentence summary of the criteria
+
+RULES:
+- Output ONLY the CSV header row and ONE data row
+- Leave fields empty (not "N/A") if not mentioned in thesis
+- Use semicolons to separate multiple values: "USA; Canada"
+- Extract what is explicitly or clearly implied - don't over-infer

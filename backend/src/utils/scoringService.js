@@ -180,7 +180,12 @@ export async function runScoring(thesisCsv, companies) {
     proc.stdin.end();
 
     proc.stdout.on('data', (d) => { stdout += d.toString(); });
-    proc.stderr.on('data', (d) => { stderr += d.toString(); });
+    proc.stderr.on('data', (d) => {
+      const text = d.toString();
+      stderr += text;
+      // Print Python debug output to Node console
+      process.stderr.write(text);
+    });
 
     proc.on('close', (code) => {
       if (code !== 0) {

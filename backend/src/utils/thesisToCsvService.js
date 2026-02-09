@@ -30,7 +30,7 @@ export async function thesisToCsv(thesisText) {
     throw new Error('Thesis text is required');
   }
 
-  let promptTemplate = `Convert the investment thesis below into a CSV file with the columns: ${EXPECTED_COLUMNS.join(', ')}`;
+  let promptTemplate = `Extract investment criteria into CSV format with columns: ${EXPECTED_COLUMNS.join(', ')}`;
   try {
     const promptFile = await readFile(PROMPT_PATH, 'utf-8');
     if (promptFile.trim()) {
@@ -47,12 +47,23 @@ export async function thesisToCsv(thesisText) {
     messages: [
       {
         role: 'system',
-        content: 'You are a precise data extraction assistant. Output ONLY valid CSV with the exact column headers requested. Use semicolons to separate multiple values within a single cell (e.g. "USA; Canada" for HQ Country). Use ranges like "5-25" for EBITDA and Revenue when appropriate. IMPORTANT: Leave any column empty if the thesis does not provide enough information for it—do not guess or use placeholders like "N/A" or "Unknown".',
+        content: `You extract investment criteria into CSV format. Output EXACTLY two lines:
+1. Header row with these exact columns: ${EXPECTED_COLUMNS.join(',')}
+2. Data row with extracted values (empty string for unspecified fields)
+
+CRITICAL RULES:
+- Output ONLY the 2-line CSV, nothing else
+- NO markdown, NO explanations, NO extra text
+- Use commas to separate columns
+- Use semicolons for multiple values WITHIN a cell (e.g., "USA; Canada")
+- Leave cells empty (not "N/A" or "Unknown") if not in thesis
+- Always fill Description with a brief summary
+- For countries: use country names like "Ukraine" not adjectives like "Ukrainian"`,
       },
       { role: 'user', content: userMessage },
     ],
-    temperature: 0.3,
-    max_tokens: 1500,
+    temperature: 0.2,
+    max_tokens: 500,
   });
 
   let content = response.choices?.[0]?.message?.content?.trim();
@@ -66,19 +77,60 @@ export async function thesisToCsv(thesisText) {
     content = codeBlockMatch[1].trim();
   }
 
-  let csv = content;
-  const firstLine = csv.split('\n')[0] || '';
-  if (!firstLine.toLowerCase().includes('id')) {
-    const headers = firstLine.split(',').map((h) => h.trim().replace(/^"|"$/g, ''));
-    const newHeaders = ['ID', ...headers];
-    const lines = csv.split('\n');
-    lines[0] = newHeaders.join(',');
-    if (lines.length > 1) {
-      const dataParts = lines[1].split(',');
-      lines[1] = ['0', ...dataParts].join(',');
-    }
-    csv = lines.join('\n');
+  // Clean up any extra whitespace or quotes
+  content = content.trim();
+
+  // Validate we have exactly 2 lines
+  const lines = content.split('\n').filter(l => l.trim());
+  if (lines.length < 2) {
+    throw new Error(`Invalid CSV format: expected 2 lines, got ${lines.length}`);
   }
 
+  // Use only first 2 lines (header + data)
+  let csv = lines.slice(0, 2).join('\n');
+  
+  // Add ID column if not present
+  const firstLine = csv.split('\n')[0] || '';
+  if (!firstLine.toLowerCase().includes('id,') && !firstLine.toLowerCase().startsWith('id,')) {
+    const csvLines = csv.split('\n');
+    // Parse header properly
+    const headers = parseCSVLine(csvLines[0]);
+    const newHeaders = ['ID', ...headers];
+    csvLines[0] = newHeaders.join(',');
+    
+    if (csvLines.length > 1) {
+      const dataValues = parseCSVLine(csvLines[1]);
+      csvLines[1] = ['0', ...dataValues].join(',');
+    }
+    csv = csvLines.join('\n');
+  }
+
+  // Debug log
+  console.log('Thesis CSV extracted:', csv);
+
   return csv;
+}
+
+/**
+ * Parse a CSV line handling quoted values
+ */
+function parseCSVLine(line) {
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  
+  for (let i = 0; i < line.length; i++) {
+    const char = line[i];
+    if (char === '"') {
+      inQuotes = !inQuotes;
+    } else if (char === ',' && !inQuotes) {
+      result.push(current.trim());
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+  result.push(current.trim());
+  
+  return result;
 }

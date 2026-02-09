@@ -92,6 +92,9 @@ export async function rescoreTargets(req, res, next) {
       description: t.description,
       website: t.website,
       revenue: t.revenue,
+      location: t.location,
+      headcount: t.headcount,
+      // Spread scraped data which may include business_model, ownership, etc.
       ...(t.scrapedData || {}),
     }));
 
