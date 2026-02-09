@@ -154,12 +154,61 @@ def _has_content(val):
     return True
 
 
+# US: treat these as the same country (for location matching only)
+US_ALIASES = {
+    "us", "u.s.", "usa", "u.s.a.",
+    "america", "united states", "the united states of america",
+}
+
+# US state names and abbreviations -> recognize as "from the US" when only state is given
+US_STATE_ABBR = {
+    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "dc", "fl", "ga",
+    "hi", "id", "il", "in", "ia", "ks", "ky", "la", "me", "md", "ma",
+    "mi", "mn", "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny",
+    "nc", "nd", "oh", "ok", "or", "pa", "ri", "sc", "sd", "tn", "tx",
+    "ut", "vt", "va", "wa", "wv", "wi", "wy",
+}
+US_STATE_NAMES = {
+    "alabama", "alaska", "arizona", "arkansas", "california", "colorado",
+    "connecticut", "delaware", "district of columbia", "florida", "georgia",
+    "hawaii", "idaho", "illinois", "indiana", "iowa", "kansas", "kentucky",
+    "louisiana", "maine", "maryland", "massachusetts", "michigan", "minnesota",
+    "mississippi", "missouri", "montana", "nebraska", "nevada", "new hampshire",
+    "new jersey", "new mexico", "new york", "north carolina", "north dakota",
+    "ohio", "oklahoma", "oregon", "pennsylvania", "rhode island", "south carolina",
+    "south dakota", "tennessee", "texas", "utah", "vermont", "virginia",
+    "washington", "west virginia", "wisconsin", "wyoming",
+}
+
+
+def _location_means_us(loc):
+    """True if location string is a US alias or a US state (so we treat it as from the US)."""
+    if not loc:
+        return False
+    s = str(loc).strip().lower()
+    if s in US_ALIASES:
+        return True
+    if s in US_STATE_ABBR or s in US_STATE_NAMES:
+        return True
+    # "City, ST" or "City, State Name" -> last part is state
+    if "," in loc:
+        last = loc.split(",")[-1].strip().lower()
+        if last in US_STATE_ABBR or last in US_STATE_NAMES:
+            return True
+    return False
+
+
 def _locations_overlap(a, b):
-    """True if two location strings match (exact or one contains the other). No normalization."""
+    """True if two location strings match (exact, one contains the other, or both mean US)."""
     if not a or not b:
         return False
     a, b = str(a).strip(), str(b).strip()
-    return a == b or (a in b) or (b in a)
+    if a == b or (a in b) or (b in a):
+        return True
+    # US equivalence: US, USA, America, United States, United States of America = same
+    if _location_means_us(a) and _location_means_us(b):
+        return True
+    return False
 
 
 def _location_lists_match(thesis_locations, company_locations):
