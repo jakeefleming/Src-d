@@ -23,6 +23,7 @@ const targetSchema = new mongoose.Schema(
     // Scraped/enriched data from web crawling
     website: { type: String, default: '', trim: true },
     revenue: { type: String, default: '', trim: true },
+    ebitda: { type: String, default: '', trim: true }, // EBITDA ($M) or estimated EBITDA for thesis comparison
     scrapedData: { type: mongoose.Schema.Types.Mixed, default: null }, // Store full scraped data object
   },
   { timestamps: true }

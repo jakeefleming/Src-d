@@ -86,17 +86,21 @@ export async function rescoreTargets(req, res, next) {
       return res.status(502).json({ message: msg.includes('API key') ? 'OpenAI API key not configured. Add OPENAI_API_KEY to backend/.env' : msg });
     }
 
-    const companies = targets.map((t) => ({
-      name: t.name,
-      industry: t.industry,
-      description: t.description,
-      website: t.website,
-      revenue: t.revenue,
-      location: t.location,
-      headcount: t.headcount,
-      // Spread scraped data which may include business_model, ownership, etc.
-      ...(t.scrapedData || {}),
-    }));
+    const companies = targets.map((t) => {
+      const scraped = t.scrapedData || {};
+      return {
+        name: t.name,
+        industry: t.industry,
+        description: t.description,
+        website: t.website,
+        revenue: t.revenue,
+        // Use stored ebitda, or estimated_ebitda from scraped data (so scoring always sees it when present)
+        ebitda: (t.ebitda != null && t.ebitda !== '') ? t.ebitda : (scraped.ebitda || scraped.estimated_ebitda || ''),
+        location: t.location,
+        headcount: t.headcount,
+        ...scraped,
+      };
+    });
 
     let scores;
     try {
