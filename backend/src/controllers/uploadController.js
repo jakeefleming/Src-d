@@ -53,6 +53,7 @@ function processingResultToTarget(result, userId, uploadId) {
     description: result.description || result.summary || '',
     website: result.website || result.url || '',
     revenue: result.revenue || result.revenue_range || '',
+    ebitda: result.ebitda || result.estimated_ebitda || '',
     scrapedData: result, // Store full scraped data
     featured: false,
     stage: null,
@@ -149,6 +150,7 @@ export async function updateUpload(req, res, next) {
                   target.description = scraped.description || scraped.summary || target.description;
                   target.website = scraped.website || scraped.url || target.website || '';
                   target.revenue = scraped.revenue || scraped.revenue_range || target.revenue || '';
+                  target.ebitda = scraped.ebitda || scraped.estimated_ebitda || target.ebitda || '';
                   target.scrapedData = scraped; // Store full scraped data object
                 } else {
                   // Even if no scraped data matched, try to infer industry from target's description
@@ -175,6 +177,7 @@ export async function updateUpload(req, res, next) {
                   description: t.description,
                   website: t.website,
                   revenue: t.revenue,
+                  ebitda: t.ebitda,
                   ...(t.scrapedData || {}),
                 }));
                 const scores = await runScoring(thesisCsv, companiesForScoring);

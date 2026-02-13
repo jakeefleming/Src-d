@@ -144,8 +144,15 @@ def _safe_str(v):
 
 def _has_content(val):
     """Return True if value has meaningful content."""
-    if val is None or (isinstance(val, float) and np.isnan(val)):
+    if val is None:
         return False
+    if isinstance(val, float) and np.isnan(val):
+        return False
+    try:
+        if pd.isna(val):
+            return False
+    except (TypeError, ValueError):
+        pass
     s = str(val).strip()
     if not s:
         return False
@@ -240,7 +247,9 @@ def companies_to_dataframe(companies):
             country = "; ".join(str(x).strip() for x in raw_country if x)
         else:
             country = _safe_str(raw_country)
-        ebitda = _safe_str(c.get("ebitda") or c.get("EBITDA ($M)") or "")
+        # Backend sends ebitda (coalesced from target.ebitda or scrapedData.estimated_ebitda); accept all variants
+        raw = c.get("ebitda") or c.get("EBITDA ($M)") or c.get("estimated_ebitda")
+        ebitda = _safe_str(raw) if raw is not None else ""
         revenue = _safe_str(c.get("revenue") or c.get("Revenue ($M)") or "")
         
         # Build profile for description fallback
@@ -260,28 +269,55 @@ def companies_to_dataframe(companies):
     return pd.DataFrame(rows)
 
 
+def _normalize_col_for_match(col):
+    """Normalize column name for matching (strip BOM, collapse spaces, lower)."""
+    if col is None or (isinstance(col, float) and np.isnan(col)):
+        return ""
+    s = str(col).strip().lower().replace("\ufeff", "").replace("  ", " ")
+    return s
+
+
 def compute_dynamic_weights(thesis_row, thesis_columns):
     """
     Compute weights based on which thesis fields have content.
     Only fields specified in the thesis get weight.
     """
-    # Map thesis columns to feature groups
+    # Map thesis columns to feature groups (multiple keys can map to same group)
     col_to_group = {
-        "Industry / Sector": "industry_text",
-        "HQ Country": "country",
-        "Description": "desc_text",
-        "Business Model": "model_text",
-        "Ownership type": "ownership",
-        "EBITDA ($M)": "num",
-        "Revenue ($M)": "num",
-        "Revenue Characteristics": "revchar_text",
+        "industry / sector": "industry_text",
+        "hq country": "country",
+        "description": "desc_text",
+        "business model": "model_text",
+        "ownership type": "ownership",
+        "ebitda ($m)": "num",
+        "ebitda": "num",
+        "revenue ($m)": "num",
+        "revenue": "num",
+        "revenue characteristics": "revchar_text",
     }
-    
+
     # Determine which groups have thesis content
     groups_with_content = set()
     for col in thesis_columns:
-        if col in col_to_group and _has_content(thesis_row.get(col, "")):
-            groups_with_content.add(col_to_group[col])
+        col_norm = _normalize_col_for_match(col)
+        if not col_norm:
+            continue
+        group = col_to_group.get(col_norm)
+        if group is None:
+            group = col_to_group.get(col_norm.strip())
+        # Also match columns that contain "ebitda", "ebida" (typo), or "revenue"
+        if group is None and ("ebitda" in col_norm or "ebida" in col_norm):
+            group = "num"
+        if group is None and "revenue" in col_norm:
+            group = "num"
+        # Add num if column has content, or if it's an EBITDA column (so we compare to company estimated_ebitda even when thesis cell is empty)
+        if group is not None:
+            val = thesis_row.get(col, "") if hasattr(thesis_row, "get") else getattr(thesis_row, col, "")
+            has_val = _has_content(val)
+            if has_val:
+                groups_with_content.add(group)
+            elif group == "num" and ("ebitda" in col_norm or "ebida" in col_norm):
+                groups_with_content.add(group)
     
     # If no content at all, use description as fallback
     if not groups_with_content:
@@ -372,38 +408,109 @@ def main():
         print(json.dumps({"scores": {}, "error": f"Invalid thesis CSV: {e}"}))
         sys.exit(1)
 
-    # Get thesis row
-    thesis_row = thesis_df.iloc[0] if len(thesis_df) > 0 else pd.Series()
-    
-    # Drop non-criteria columns
+    # Drop non-criteria columns first so thesis row and columns stay in sync
     for drop_col in ["Hold Period (Years)", "ID"]:
         if drop_col in thesis_df.columns:
             thesis_df = thesis_df.drop(columns=[drop_col])
 
-    # Convert companies to dataframe
+    # Get thesis row after drop so index matches thesis_df.columns
+    thesis_row = thesis_df.iloc[0].copy() if len(thesis_df) > 0 else pd.Series()
+
+    # Convert companies to dataframe (ebitda can come from company.ebitda or company.estimated_ebitda)
     companies_df = companies_to_dataframe(companies)
     company_names = companies_df["Company Name"].tolist()
     companies_df = companies_df.drop(columns=["Company Name"])
+    n_with_ebitda = companies_df["EBITDA ($M)"].apply(lambda v: _has_content(v)).sum()
+    print(f"[scoring] Companies with EBITDA/estimated_ebitda in payload: {n_with_ebitda} of {len(companies_df)}", file=sys.stderr)
+
+    # Normalize thesis column names so EBITDA/Revenue land in canonical columns used by num group
+    rename_ebitda = None
+    rename_revenue = None
+    for col in list(thesis_df.columns):
+        n = _normalize_col_for_match(col)
+        if ("ebitda" in n or n == "ebitda") and col != "EBITDA ($M)":
+            rename_ebitda = col
+            break
+    for col in list(thesis_df.columns):
+        n = _normalize_col_for_match(col)
+        if ("revenue" in n or n == "revenue") and col != "Revenue ($M)":
+            rename_revenue = col
+            break
+    if rename_ebitda:
+        if "EBITDA ($M)" in thesis_df.columns:
+            thesis_df = thesis_df.drop(columns=[rename_ebitda])
+            if rename_ebitda in thesis_row.index:
+                thesis_row = thesis_row.drop(rename_ebitda)
+        else:
+            thesis_df = thesis_df.rename(columns={rename_ebitda: "EBITDA ($M)"})
+            if rename_ebitda in thesis_row.index:
+                thesis_row = thesis_row.rename(index={rename_ebitda: "EBITDA ($M)"})
+    if rename_revenue:
+        if "Revenue ($M)" in thesis_df.columns:
+            thesis_df = thesis_df.drop(columns=[rename_revenue])
+            if rename_revenue in thesis_row.index:
+                thesis_row = thesis_row.drop(rename_revenue)
+        else:
+            thesis_df = thesis_df.rename(columns={rename_revenue: "Revenue ($M)"})
+            if rename_revenue in thesis_row.index:
+                thesis_row = thesis_row.rename(index={rename_revenue: "Revenue ($M)"})
+    # Ensure no duplicate columns (e.g. CSV had both "EBITDA" and "EBITDA ($M)")
+    if thesis_df.columns.duplicated().any():
+        thesis_df = thesis_df.loc[:, ~thesis_df.columns.duplicated(keep="first")]
+    if thesis_row.index.duplicated().any():
+        thesis_row = thesis_row[~thesis_row.index.duplicated(keep="first")]
 
     # Compute DYNAMIC WEIGHTS based on thesis content
     weights, active_groups = compute_dynamic_weights(thesis_row, thesis_df.columns)
-    
+
+    # Ensure num (EBITDA/Revenue) is active when: thesis has EBITDA column, or any company has EBITDA/estimated_ebitda
+    def _recompute_weights():
+        total_base = sum(FEATURE_GROUPS.get(g, {}).get("base_weight", 0) for g in active_groups if g in FEATURE_GROUPS)
+        if total_base > 0:
+            return {g: FEATURE_GROUPS[g]["base_weight"] / total_base for g in active_groups if g in FEATURE_GROUPS}
+        return weights
+
+    if "num" not in active_groups:
+        # Safety 1: thesis has canonical EBITDA column
+        if "EBITDA ($M)" in thesis_df.columns:
+            active_groups.add("num")
+            weights = _recompute_weights()
+        # Safety 2: any company has EBITDA or estimated_ebitda
+        elif "EBITDA ($M)" in companies_df.columns and companies_df["EBITDA ($M)"].apply(lambda v: _has_content(v)).any():
+            active_groups.add("num")
+            weights = _recompute_weights()
+        # Safety 3: any thesis column name looks like EBITDA (normalized)
+        else:
+            for c in thesis_df.columns:
+                n = _normalize_col_for_match(c)
+                if "ebitda" in n or "ebida" in n:
+                    active_groups.add("num")
+                    weights = _recompute_weights()
+                    break
+
     print(f"\n{'='*60}", file=sys.stderr)
     print("DYNAMIC WEIGHTS (based on thesis content):", file=sys.stderr)
+    print(f"Thesis columns: {list(thesis_df.columns)}", file=sys.stderr)
+    if "EBITDA ($M)" in thesis_df.columns:
+        thesis_ebitda_val = thesis_df["EBITDA ($M)"].iloc[0] if len(thesis_df) > 0 else ""
+        print(f"Thesis EBITDA ($M) value: {repr(thesis_ebitda_val)}", file=sys.stderr)
+    companies_with_ebitda = (companies_df["EBITDA ($M)"].apply(lambda v: _has_content(v)).sum() if "EBITDA ($M)" in companies_df.columns else 0)
+    print(f"Companies with EBITDA/estimated_ebitda: {companies_with_ebitda} of {len(companies_df)}", file=sys.stderr)
     for group, weight in sorted(weights.items(), key=lambda x: -x[1]):
         print(f"  {group}: {weight:.2f} ({weight*100:.0f}%)", file=sys.stderr)
     print(f"Active groups: {active_groups}", file=sys.stderr)
     print(f"{'='*60}\n", file=sys.stderr)
 
-    # Align columns between thesis and companies
+    # Align columns between thesis and companies (use unique column names only)
     all_cols = sorted(set(companies_df.columns) | set(thesis_df.columns))
     for c in all_cols:
         if c not in thesis_df.columns:
             thesis_df[c] = ""
         if c not in companies_df.columns:
             companies_df[c] = ""
-    thesis_df = thesis_df[all_cols].copy()
-    companies_df = companies_df[all_cols].copy()
+    # Reindex with unique list so concat never sees duplicate columns
+    thesis_df = thesis_df.reindex(columns=all_cols, fill_value="")
+    companies_df = companies_df.reindex(columns=all_cols, fill_value="")
 
     # Combine thesis (row 0) and companies
     combined = pd.concat([thesis_df, companies_df], ignore_index=True)
