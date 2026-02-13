@@ -23,8 +23,15 @@ function AuthCallback() {
           useUserStore.setState({ user });
         });
         
-        // Redirect to dashboard
-        navigate('/', { replace: true });
+        // Check if profile is set up (has companyName)
+        const isProfileSetUp = user?.companyName && user.companyName.trim() !== '';
+        
+        // Redirect to investor profile if not set up, otherwise to dashboard
+        if (!isProfileSetUp) {
+          navigate('/investor-profile', { replace: true });
+        } else {
+          navigate('/', { replace: true });
+        }
       } catch (error) {
         console.error('Failed to parse user data:', error);
         navigate('/login?error=callback_failed', { replace: true });
