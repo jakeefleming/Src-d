@@ -154,7 +154,14 @@ export const useTargetStore = create((set, get) => ({
   async rescoreTargets() {
     try {
       const result = await apiRescoreTargets();
-      await get().loadTopTargets();
+      // 202: scoring runs in background; refetch after delay so new scores appear
+      if (result?.accepted) {
+        setTimeout(() => {
+          get().loadTopTargets().catch(() => {});
+        }, 10000);
+      } else {
+        await get().loadTopTargets();
+      }
       return result;
     } catch (err) {
       const message = err.message || 'Re-score failed';

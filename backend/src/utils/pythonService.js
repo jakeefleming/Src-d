@@ -1,17 +1,18 @@
 import { spawn } from 'child_process';
-import { writeFile, unlink, mkdir, readFile, access } from 'fs/promises';
+import { writeFile, unlink, mkdir, readFile, access, copyFile } from 'fs/promises';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const REPO_ROOT = join(__dirname, '../../..');
-const PYTHON_SCRIPT = join(REPO_ROOT, 'in_progress/parse_csv.py');
-const TEMP_DIR = join(REPO_ROOT, 'in_progress/temp');
-const PYTHON_REQUIREMENTS = join(REPO_ROOT, 'in_progress/requirements.txt');
-const PYTHON_WORKDIR = join(REPO_ROOT, 'in_progress');
-const VENV_DIR = join(REPO_ROOT, 'in_progress/venv');
+const BACKEND_ROOT = join(__dirname, '../..');
+const PYTHON_SCRIPT = join(BACKEND_ROOT, 'scripts/parse_csv.py');
+const TEMP_DIR = join(BACKEND_ROOT, 'scripts/temp');
+const OUTPUT_DIR = join(BACKEND_ROOT, 'scripts/output');
+const PYTHON_REQUIREMENTS = join(BACKEND_ROOT, 'scripts/requirements.txt');
+const PYTHON_WORKDIR = join(BACKEND_ROOT, 'scripts');
+const VENV_DIR = join(BACKEND_ROOT, 'venv');
 const VENV_PYTHON = join(VENV_DIR, 'bin', 'python3');
 const VENV_PIP = join(VENV_DIR, 'bin', 'pip');
 
@@ -59,7 +60,7 @@ async function ensurePythonDependencies() {
   if (!venvExists) {
     console.log('Creating Python virtual environment...');
     const venvProcess = spawn('python3', ['-m', 'venv', VENV_DIR], {
-      cwd: REPO_ROOT,
+      cwd: BACKEND_ROOT,
       env: { ...process.env },
     });
 
@@ -131,9 +132,10 @@ export async function processCSVWithPython(csvContent, options = {}) {
     llmContextChars = 12000,
   } = options;
   
-  // Ensure temp directory exists
+  // Ensure temp and output directories exist
   await mkdir(TEMP_DIR, { recursive: true });
-  
+  await mkdir(OUTPUT_DIR, { recursive: true });
+
   // Create temporary input CSV file
   const timestamp = Date.now();
   const inputFile = join(TEMP_DIR, `input_${timestamp}.csv`);
@@ -228,6 +230,16 @@ export async function processCSVWithPython(csvContent, options = {}) {
           const jsonlContent = await readFile(jsonlFile, 'utf-8');
           const csvContent = csvFile ? await readFile(csvFile, 'utf-8') : null;
           
+          // Save a copy to scripts/output so results are visible and persistent
+          const resultsTimestamp = Date.now();
+          const savedJsonl = join(OUTPUT_DIR, `results_${resultsTimestamp}.jsonl`);
+          const savedCsv = join(OUTPUT_DIR, `results_${resultsTimestamp}.csv`);
+          await copyFile(jsonlFile, savedJsonl).catch((err) => console.warn('Could not save results copy (jsonl):', err.message));
+          if (csvFile) {
+            await copyFile(csvFile, savedCsv).catch((err) => console.warn('Could not save results copy (csv):', err.message));
+          }
+          console.log(`Results saved to ${OUTPUT_DIR} (results_${resultsTimestamp}.*)`);
+          
           // Parse JSONL
           const results = jsonlContent
             .split('\n')
@@ -242,13 +254,15 @@ export async function processCSVWithPython(csvContent, options = {}) {
             })
             .filter(r => r !== null);
           
-          // Cleanup temp files
+          // Cleanup temp files only (keep output copies)
           await cleanup([inputFile, jsonlFile, csvFile].filter(Boolean));
           
           resolve({
             results,
             csvContent,
             stdout,
+            savedOutputDir: OUTPUT_DIR,
+            savedFiles: { jsonl: savedJsonl, csv: csvFile ? savedCsv : null },
           });
         } catch (readError) {
           await cleanup([inputFile]);

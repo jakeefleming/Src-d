@@ -11,11 +11,14 @@ from urllib.parse import urljoin, urlparse, urldefrag
 import requests
 from bs4 import BeautifulSoup
 
+# Paths relative to this script (backend/scripts/ when hosted with backend)
+_SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+_BACKEND_ROOT = os.path.abspath(os.path.join(_SCRIPT_DIR, ".."))
+
 # Load .env so OPENAI_API_KEY is available without shell exports
 try:
     from dotenv import load_dotenv  # type: ignore
-    _REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-    _ENV_PATH = os.path.join(_REPO_ROOT, ".env")
+    _ENV_PATH = os.path.join(_BACKEND_ROOT, ".env")
     if os.path.exists(_ENV_PATH):
         load_dotenv(_ENV_PATH, override=False)
     else:
@@ -987,17 +990,17 @@ def main():
     parser.add_argument("--output-dir", type=str, help="Output directory for results")
     args = parser.parse_args()
 
-    # Use provided input or default
+    # Use provided input or default (relative to script dir)
     if args.input:
         csv_input = ensure_abs_path(args.input)
     else:
-        csv_input = ensure_abs_path(os.path.join("in_progress", "files", "Test CSV.csv"))
+        csv_input = ensure_abs_path(os.path.join(_SCRIPT_DIR, "files", "Test CSV.csv"))
     
-    # Use provided output directory or default
+    # Use provided output directory or default (relative to script dir)
     if args.output_dir:
         output_dir = ensure_abs_path(args.output_dir)
     else:
-        output_dir = ensure_abs_path(os.path.join("in_progress", "output"))
+        output_dir = ensure_abs_path(os.path.join(_SCRIPT_DIR, "output"))
     
     # Generate unique output filenames with timestamp
     timestamp = int(time.time() * 1000)
@@ -1109,11 +1112,12 @@ def main():
         for rec in results:
             jf.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-    # Write CSV
+    # Write CSV (include headcount/employees for estimated EBITDA)
     with open(out_csv, "w", newline="", encoding="utf-8") as cf:
         writer = csv.writer(cf)
         writer.writerow([
             "company", "url", "products", "parent_company", "management", "industry", "location", "sources", "pages_crawled",
+            "headcount", "employees",
             "Apollo_Contacts", "apollo_people_names"
         ])
         for rec in results:
@@ -1127,6 +1131,8 @@ def main():
                 rec.get("location"),
                 rec.get("sources"),
                 rec.get("pages_crawled"),
+                rec.get("headcount"),
+                rec.get("employees"),
                 rec.get("Apollo_Contacts"),
                 rec.get("apollo_people_names"),
             ])

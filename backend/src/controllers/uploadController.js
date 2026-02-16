@@ -70,6 +70,54 @@ function normalizeName(name) {
     .replace(/\s+/g, ' '); // Collapse multiple spaces to single space
 }
 
+/**
+ * Run thesis-based scoring in the background and update Target scores and upload processingResults.
+ * Does not block the request; safe to run after pip install (nodemon may restart).
+ */
+async function runThesisScoringInBackground(userId, uploadId, processingResults, csvTargets) {
+  if (!csvTargets?.length) return;
+  const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
+  const thesisText = dashboard?.thesis?.trim();
+  if (!thesisText) return;
+  const thesisCsv = await thesisToCsv(thesisText);
+  const companiesForScoring = csvTargets.map((t) => ({
+    name: t.name,
+    industry: t.industry,
+    description: t.description,
+    website: t.website,
+    revenue: t.revenue,
+    ...(t.scrapedData || {}),
+  }));
+  const scores = await runScoring(thesisCsv, companiesForScoring);
+  const scoresByNorm = Object.fromEntries(
+    Object.entries(scores).map(([k, v]) => [normalizeName(k), v])
+  );
+  const pr = Array.isArray(processingResults) ? processingResults : [];
+  for (const r of pr) {
+    const name = r.company || r.name || r.company_name;
+    const score = name ? (scores[name] ?? scoresByNorm[normalizeName(name)]) : null;
+    if (score != null) r.score = Math.round(Math.max(0, Math.min(100, score)));
+  }
+  const bulkUpdates = csvTargets.map((t) => {
+    const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
+    const rounded = score != null ? Math.round(Math.max(0, Math.min(100, score))) : null;
+    return rounded != null
+      ? { updateOne: { filter: { userId, uploadId, name: t.name }, update: { $set: { score: rounded } } } }
+      : null;
+  }).filter(Boolean);
+  if (bulkUpdates.length > 0) {
+    await Target.bulkWrite(bulkUpdates);
+  }
+  if (pr.length > 0) {
+    await Upload.findOneAndUpdate(
+      { _id: uploadId, user: userId },
+      { $set: { processingResults: pr } },
+      { runValidators: true }
+    );
+  }
+  console.log(`Applied thesis-based scores (background) to ${csvTargets.length} companies for upload ${uploadId}`);
+}
+
 export async function updateUpload(req, res, next) {
   try {
     assertDBConnected();
@@ -78,6 +126,11 @@ export async function updateUpload(req, res, next) {
     
     const upload = await Upload.findOne({ _id: id, user: userId });
     if (!upload) return res.status(404).json({ message: 'Upload not found' });
+    
+    // If client sent non-array processingResults, keep existing so we don't overwrite with bad data
+    if (updates.processingResults !== undefined && !Array.isArray(updates.processingResults)) {
+      updates.processingResults = upload.processingResults;
+    }
     
     // Check if status is being changed to "done" and we have processing results
     const wasStatusChangedToDone = updates.status === 'done' && upload.status !== 'done';
@@ -163,43 +216,7 @@ export async function updateUpload(req, res, next) {
               console.log(`Matched ${matchedCount} of ${processingResults.length} scraped results to CSV targets`);
             }
 
-            // Step 3b: Run thesis-based scoring if user has a thesis
-            try {
-              const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
-              const thesisText = dashboard?.thesis?.trim();
-              if (thesisText && csvTargets.length > 0) {
-                const thesisCsv = await thesisToCsv(thesisText);
-                const companiesForScoring = csvTargets.map((t) => ({
-                  name: t.name,
-                  industry: t.industry,
-                  description: t.description,
-                  website: t.website,
-                  revenue: t.revenue,
-                  ...(t.scrapedData || {}),
-                }));
-                const scores = await runScoring(thesisCsv, companiesForScoring);
-                const scoresByNorm = Object.fromEntries(
-                  Object.entries(scores).map(([k, v]) => [normalizeName(k), v])
-                );
-                csvTargets.forEach((t) => {
-                  const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
-                  if (score != null) t.score = Math.round(Math.max(0, Math.min(100, score)));
-                });
-                if (processingResults.length > 0) {
-                  processingResults.forEach((r) => {
-                    const name = r.company || r.name || r.company_name;
-                    const score = scores[name] ?? (name ? scoresByNorm[normalizeName(name)] : null);
-                    if (score != null) r.score = Math.round(Math.max(0, Math.min(100, score)));
-                  });
-                  updates.processingResults = processingResults;
-                }
-                console.log(`Applied thesis-based scores to ${csvTargets.length} companies`);
-              }
-            } catch (scoringErr) {
-              console.warn('Thesis scoring skipped:', scoringErr.message);
-            }
-
-            // Step 4: Sort by score and mark top 3 as featured
+            // Step 4: Sort by score and mark top 3 as featured (before persisting; thesis scoring runs in background)
             csvTargets.sort((a, b) => (b.score || 0) - (a.score || 0));
             csvTargets.slice(0, 3).forEach(target => {
               target.featured = true;
@@ -229,13 +246,26 @@ export async function updateUpload(req, res, next) {
               console.log(`Skipped ${skippedCount} duplicate target(s) that already exist for this user`);
             }
             
-            // Step 7: Create Target entries (not in pipeline, so stage is null)
+            // Step 7: Persist upload first so "See results" and targets show up even if thesis scoring restarts the server
+            const updated = await Upload.findOneAndUpdate(
+              { _id: id, user: userId },
+              updates,
+              { new: true, runValidators: true }
+            );
+            // Step 8: Create Target entries
             if (newTargets.length > 0) {
               await Target.insertMany(newTargets);
               console.log(`Created ${newTargets.length} targets from upload ${id} (${processingResults?.length || 0} with scraped data)`);
             } else {
               console.log(`No new targets to create from upload ${id} (all were duplicates or filtered out)`);
             }
+            // Step 9: Run thesis scoring in background (pip install can trigger nodemon restart; upload + targets already saved)
+            setImmediate(() => {
+              runThesisScoringInBackground(userId, id, updates.processingResults ?? processingResults, csvTargets).catch((err) => {
+                console.warn('Thesis scoring (background):', err?.message || err);
+              });
+            });
+            return res.json(updated);
           }
         }
       } catch (targetError) {

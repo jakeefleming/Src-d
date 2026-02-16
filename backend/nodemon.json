@@ -1,0 +1,12 @@
+{
+  "watch": ["src"],
+  "ignore": [
+    "node_modules",
+    "venv",
+    "scripts/venv",
+    "scripts/temp",
+    "scripts/output",
+    "*.log"
+  ],
+  "ext": "js,json,mjs"
+}
