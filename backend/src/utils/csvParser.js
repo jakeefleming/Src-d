@@ -105,6 +105,8 @@ export function parseCSV(csvContent) {
             company.industry = value;
           } else if (header.includes('revenue') || header.includes('valuation')) {
             company.revenue = value;
+          } else if (header.includes('ebitda')) {
+            company.ebitda = value;
           }
         }
       });
@@ -210,6 +212,8 @@ export function companyToTarget(companyData, userId, uploadId = null) {
     score: score,
     description: descriptionParts.join(' | ') || '',
     website: companyData.url || companyData.website || '',
+    revenue: companyData.revenue || '',
+    ebitda: companyData.ebitda || '',
     featured: false, // Will be set to true for top 3 by score
     stage: null, // Not in pipeline initially
   };

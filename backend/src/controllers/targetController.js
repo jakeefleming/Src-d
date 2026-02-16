@@ -125,7 +125,62 @@ export async function rescoreTargets(req, res, next) {
 
     const targets = await Target.find({ userId, stage: null }).lean();
     if (targets.length === 0) {
-      return res.json({ updated: 0, total: 0, message: 'No targets to score.' });
+      return res.json({ updated: 0, message: 'No targets to score.' });
+    }
+
+    let thesisCsv;
+    try {
+      thesisCsv = await thesisToCsv(thesisText);
+    } catch (err) {
+      console.error('Re-score thesisToCsv error:', err);
+      const msg = err.message || 'Thesis-to-CSV failed';
+      return res.status(502).json({ message: msg.includes('API key') ? 'OpenAI API key not configured. Add OPENAI_API_KEY to backend/.env' : msg });
+    }
+
+    const companies = targets.map((t) => {
+      const scraped = t.scrapedData || {};
+      return {
+        name: t.name,
+        industry: t.industry,
+        description: t.description,
+        website: t.website,
+        revenue: t.revenue,
+        // Use stored ebitda, or estimated_ebitda from scraped data (so scoring always sees it when present)
+        ebitda: (t.ebitda != null && t.ebitda !== '') ? t.ebitda : (scraped.ebitda || scraped.estimated_ebitda || ''),
+        location: t.location,
+        headcount: t.headcount,
+        ...scraped,
+      };
+    });
+
+    let scores;
+    try {
+      scores = await runScoring(thesisCsv, companies);
+    } catch (err) {
+      console.error('Re-score runScoring error:', err);
+      const msg = err.message || 'Scoring failed';
+      const hint = msg.includes('pandas') || msg.includes('ModuleNotFoundError')
+        ? ' Run: pip install -r algorithm/requirements.txt'
+        : '';
+      return res.status(502).json({ message: `Scoring failed: ${msg}${hint}` });
+    }
+
+    const scoresByNorm = {};
+    for (const [k, v] of Object.entries(scores)) {
+      const n = normalizeName(k);
+      if (n) scoresByNorm[n] = v;
+    }
+
+    let updated = 0;
+    for (const t of targets) {
+      const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
+      if (score != null) {
+        await Target.updateOne(
+          { _id: t._id, userId },
+          { score: Math.round(Math.max(0, Math.min(100, score))) }
+        );
+        updated++;
+      }
     }
 
     // Send 202 immediately so client never times out; scoring runs in background

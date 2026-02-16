@@ -138,7 +138,7 @@ export async function runScoring(thesisCsv, companies) {
       company_name: c.company_name || c.name,
       industry: c.industry || c.sector || c['Industry / Sector'],
       business_model: c.business_model || c.businessModel || c['Business Model'],
-      ebitda: c.ebitda || c['EBITDA ($M)'],
+      ebitda: String(c.ebitda ?? c['EBITDA ($M)'] ?? c.estimated_ebitda ?? ''),
       revenue: c.revenue || c['Revenue ($M)'],
       ownership: c.ownership || c['Ownership type'],
       country: c.country || c.location || c['HQ Country'],
