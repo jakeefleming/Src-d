@@ -61,11 +61,62 @@ function normalizeName(name) {
   return (name || '').toLowerCase().trim().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ');
 }
 
-// Re-run thesis-based scoring for all top targets
+// Run thesis scoring in the background (avoids request timeout and server restart during pip/scoring)
+async function runRescoreInBackground(userId) {
+  const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
+  const thesisText = dashboard?.thesis?.trim();
+  if (!thesisText) return;
+  const targets = await Target.find({ userId, stage: null }).lean();
+  if (targets.length === 0) return;
+  let thesisCsv;
+  try {
+    thesisCsv = await thesisToCsv(thesisText);
+  } catch (err) {
+    console.error('Re-score (background) thesisToCsv error:', err);
+    return;
+  }
+  const companies = targets.map((t) => ({
+    name: t.name,
+    industry: t.industry,
+    description: t.description,
+    website: t.website,
+    revenue: t.revenue,
+    location: t.location,
+    headcount: t.headcount,
+    ...(t.scrapedData || {}),
+  }));
+  let scores;
+  try {
+    scores = await runScoring(thesisCsv, companies);
+  } catch (err) {
+    console.error('Re-score (background) runScoring error:', err);
+    return;
+  }
+  const scoresByNorm = {};
+  for (const [k, v] of Object.entries(scores)) {
+    const n = normalizeName(k);
+    if (n) scoresByNorm[n] = v;
+  }
+  let updated = 0;
+  for (const t of targets) {
+    const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
+    if (score != null) {
+      await Target.updateOne(
+        { _id: t._id, userId },
+        { score: Math.round(Math.max(0, Math.min(100, score))) }
+      );
+      updated++;
+    }
+  }
+  console.log(`Re-score (background) updated ${updated} of ${targets.length} targets for user ${userId}`);
+}
+
+// Re-run thesis-based scoring for all top targets (returns 202 and runs in background)
 export async function rescoreTargets(req, res, next) {
   try {
     assertDBConnected();
     const userId = req.userId;
+    console.log('Re-score requested for user', userId);
     const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
     const thesisText = dashboard?.thesis?.trim();
     if (!thesisText) {
@@ -132,7 +183,19 @@ export async function rescoreTargets(req, res, next) {
       }
     }
 
-    res.json({ updated, total: targets.length });
+    // Send 202 immediately so client never times out; scoring runs in background
+    res.status(202).json({
+      accepted: true,
+      message: 'Re-scoring started. Scores will update in a moment.',
+      total: targets.length,
+    });
+    console.log('Re-score 202 sent; background job queued for', targets.length, 'targets');
+
+    setImmediate(() => {
+      runRescoreInBackground(userId).catch((err) => {
+        console.warn('Re-score (background) failed:', err?.message || err);
+      });
+    });
   } catch (err) {
     next(err);
   }

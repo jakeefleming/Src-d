@@ -149,7 +149,11 @@ function Targets() {
     setRescoring(true);
     try {
       const result = await rescoreTargets();
-      alert(result?.updated != null ? `Updated ${result.updated} of ${result.total} target scores.` : (result?.message || 'Re-scored.'));
+      if (result?.accepted) {
+        alert(result.message || 'Re-scoring started. Scores will update in a moment.');
+      } else {
+        alert(result?.updated != null ? `Updated ${result.updated} of ${result.total} target scores.` : (result?.message || 'Re-scored.'));
+      }
     } catch (err) {
       alert(err.message || 'Re-score failed. Add a thesis in Dashboard first.');
     } finally {

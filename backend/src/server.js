@@ -33,6 +33,7 @@ import csvProcessorRoutes from './routes/csvProcessorRoutes.js';
 import outreachRoutes from './routes/outreachRoutes.js';
 import gmailRoutes from './routes/gmailRoutes.js';
 import outlookRoutes from './routes/outlookRoutes.js';
+import { ensureScoringDependencies } from './utils/scoringService.js';
 
 const app = express();
 
@@ -71,6 +72,11 @@ const PORT = process.env.PORT || 4000;
 async function start() {
   try {
     await connectDB();
+
+    // Pre-warm scoring deps so first Re-Score doesn't run pip during request (avoids timeout/restart)
+    ensureScoringDependencies().catch((err) => {
+      console.warn('Scoring deps pre-warm (non-blocking):', err?.message || err);
+    });
     
     // Check Google OAuth configuration on startup
     const googleClientId = process.env.GOOGLE_CLIENT_ID?.trim();

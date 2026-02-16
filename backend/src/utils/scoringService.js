@@ -5,21 +5,23 @@ import { access } from 'fs/promises';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-const REPO_ROOT = join(__dirname, '../../..');
+const BACKEND_ROOT = join(__dirname, '../..');
+const REPO_ROOT = join(BACKEND_ROOT, '..');
 const SCORING_SCRIPT = join(REPO_ROOT, 'algorithm/scoring.py');
 const SCORING_REQUIREMENTS = join(REPO_ROOT, 'algorithm/requirements.txt');
 
-// Use the same venv as pythonService.js
-const VENV_DIR = join(REPO_ROOT, 'in_progress/venv');
+// Use the same venv as pythonService.js (backend/venv)
+const VENV_DIR = join(BACKEND_ROOT, 'venv');
 const VENV_PYTHON = join(VENV_DIR, 'bin', 'python3');
 const VENV_PIP = join(VENV_DIR, 'bin', 'pip');
 
 let dependencyInstallPromise = null;
 
 /**
- * Ensure venv exists and scoring dependencies are installed
+ * Ensure venv exists and scoring dependencies are installed.
+ * Exported so server can pre-warm at startup and avoid pip install during first rescore.
  */
-async function ensureScoringDependencies() {
+export async function ensureScoringDependencies() {
   if (dependencyInstallPromise) {
     return dependencyInstallPromise;
   }
@@ -57,7 +59,7 @@ async function ensureScoringDependencies() {
   if (!venvExists) {
     console.log('Creating Python virtual environment for scoring...');
     const venvProcess = spawn('python3', ['-m', 'venv', VENV_DIR], {
-      cwd: REPO_ROOT,
+      cwd: BACKEND_ROOT,
       env: { ...process.env },
     });
 
@@ -190,7 +192,7 @@ export async function runScoring(thesisCsv, companies) {
     proc.on('close', (code) => {
       if (code !== 0) {
         const hint = stderr.includes('ModuleNotFoundError') || stderr.includes('No module named')
-          ? '\n\nTry deleting in_progress/venv and retrying to reinstall dependencies.'
+          ? '\n\nTry deleting backend/venv and retrying to reinstall dependencies.'
           : '';
         doReject(new Error(`Scoring script failed (${code}): ${stderr || stdout}${hint}`));
         return;
