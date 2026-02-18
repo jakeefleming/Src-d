@@ -3,6 +3,13 @@ import Header from '../components/Header';
 import Button from '../components/Button';
 import { useTargetStore } from '../stores/targetStore';
 import { Link } from 'react-router-dom';
+import { apiGetEbitdaPerEmployee } from '../lib/estimates.js';
+
+function ebitdaCacheKey(industry, description) {
+  const ind = (industry || '').trim().toLowerCase().slice(0, 100);
+  const desc = (description || '').trim().slice(0, 300);
+  return `${ind}|${desc}`;
+}
 
 function getScore(c) {
   const raw = c?.score ?? c?.scrapedData?.score ?? c?.scrapedData?.fit_score ?? 0;
@@ -116,16 +123,29 @@ function Targets() {
   const [deletingId, setDeletingId] = useState(null);
   const [rescoring, setRescoring] = useState(false);
   
-  // EBITDA per employee setting (default $200,000)
+  // EBITDA per employee: manual default + AI-estimated per industry (map of cacheKey -> value)
   const [ebitdaPerEmployee, setEbitdaPerEmployee] = useState(() => {
     const saved = localStorage.getItem('ebitdaPerEmployee');
     return saved ? parseFloat(saved) : 200000;
   });
-  
-  // Save to localStorage when changed
+  const [ebitdaMap, setEbitdaMap] = useState({}); // industry|description -> value from API
+
   useEffect(() => {
     localStorage.setItem('ebitdaPerEmployee', ebitdaPerEmployee.toString());
   }, [ebitdaPerEmployee]);
+
+  // Fetch AI-estimated EBITDA per employee for each unique industry/description in top targets
+  useEffect(() => {
+    if (!topTargets?.length) return;
+    topTargets.forEach((company) => {
+      const industry = company.industry || company.scrapedData?.industry || company.scrapedData?.sector || '';
+      const description = company.description || company.scrapedData?.description || company.scrapedData?.summary || '';
+      const key = ebitdaCacheKey(industry, description);
+      apiGetEbitdaPerEmployee(industry, description).then((val) => {
+        setEbitdaMap((prev) => (prev[key] === val ? prev : { ...prev, [key]: val }));
+      });
+    });
+  }, [topTargets]);
 
   useEffect(() => {
     loadTopTargets().catch((error) => {
@@ -244,49 +264,6 @@ function Targets() {
           )}
         </div>
 
-        {/* EBITDA Per Employee Setting */}
-        <div className="mb-6 bg-white rounded-xl shadow p-4 sm:p-6">
-          <div className="flex items-center gap-4">
-            <label className="text-sm font-medium text-gray-700 whitespace-nowrap">
-              Estimated EBITDA per Employee:
-            </label>
-            <div className="flex items-center gap-2">
-              <span className="text-gray-600">$</span>
-              <input
-                type="text"
-                value={ebitdaPerEmployee.toLocaleString()}
-                onChange={(e) => {
-                  // Remove commas and parse the number
-                  const cleaned = e.target.value.replace(/,/g, '');
-                  const val = parseFloat(cleaned);
-                  if (!isNaN(val) && val >= 0) {
-                    setEbitdaPerEmployee(val);
-                  } else if (cleaned === '' || cleaned === '-') {
-                    // Allow empty or just minus sign while typing
-                    setEbitdaPerEmployee(0);
-                  }
-                }}
-                onBlur={(e) => {
-                  // Ensure we have a valid number on blur
-                  const cleaned = e.target.value.replace(/,/g, '');
-                  const val = parseFloat(cleaned);
-                  if (isNaN(val) || val < 0) {
-                    setEbitdaPerEmployee(200000);
-                  }
-                }}
-                className="w-40 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-1.5 text-sm"
-                placeholder="200,000"
-              />
-              <button
-                onClick={() => setEbitdaPerEmployee(200000)}
-                className="text-xs text-blue-600 hover:text-blue-800 underline"
-              >
-                Reset to $200K
-              </button>
-            </div>
-          </div>
-        </div>
-
         {/* Filters */}
         <div className="mt-8 bg-white rounded-xl shadow p-4 sm:p-6">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -362,7 +339,9 @@ function Targets() {
                       const headcount = company.headcount || company.scrapedData?.headcount || company.scrapedData?.employees || company.scrapedData?.estimated_num_employees;
                       const headcountNum = typeof headcount === 'number' ? headcount : (typeof headcount === 'string' && headcount.trim() ? parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
                       if (headcountNum && headcountNum > 0) {
-                        const ebitda = headcountNum * ebitdaPerEmployee;
+                        const key = ebitdaCacheKey(company.industry || company.scrapedData?.industry || company.scrapedData?.sector, company.description || company.scrapedData?.description || company.scrapedData?.summary);
+                        const perEmp = ebitdaMap[key] ?? ebitdaPerEmployee;
+                        const ebitda = headcountNum * perEmp;
                         return (
                           <>
                             <p className="text-gray-600">
@@ -370,6 +349,7 @@ function Targets() {
                             </p>
                             <p className="text-gray-900 font-semibold">
                               <span className="font-medium">Est. EBITDA:</span> ${(ebitda / 1000000).toFixed(1)}M
+                              {ebitdaMap[key] != null && <span className="text-xs font-normal text-gray-500 ml-1">(AI-est.)</span>}
                             </p>
                           </>
                         );
