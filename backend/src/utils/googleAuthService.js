@@ -34,16 +34,13 @@ export function createOAuth2Client() {
     throw new Error('Google OAuth credentials not configured. Please ensure GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set in your .env file with non-empty values.');
   }
   
+  // Log which client ID is being used (first 20 chars for security)
+  console.log(`[Google OAuth] Using Client ID: ${clientId.substring(0, 20)}...`);
+  
   // Use the runtime values instead of the module-level constants
   return new google.auth.OAuth2(
     clientId,
     clientSecret,
-    GOOGLE_SIGNIN_CALLBACK_URL
-  );
-
-  return new google.auth.OAuth2(
-    GOOGLE_CLIENT_ID,
-    GOOGLE_CLIENT_SECRET,
     GOOGLE_SIGNIN_CALLBACK_URL
   );
 }
