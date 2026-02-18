@@ -10,10 +10,9 @@ services:
 
   - type: web
     name: frontend
-    env: static
+    env: node
     buildCommand: cd frontend && npm install && npm run build
-    staticPublishPath: frontend/dist
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html
+    startCommand: cd frontend && npm start
+    envVars:
+      - key: NODE_ENV
+        value: production
