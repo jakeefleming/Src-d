@@ -50,6 +50,27 @@ app.use((req, res, next) => {
 app.use(express.json({ limit: '10mb' }));
 app.use(morgan('dev'));
 
+// Root route
+app.get('/', (req, res) => {
+  res.json({ 
+    ok: true, 
+    service: 'backend', 
+    message: 'Src\'d API Server',
+    version: '1.0.0',
+    endpoints: {
+      health: '/api/health',
+      auth: '/api/auth',
+      users: '/api/users',
+      targets: '/api/targets',
+      dashboard: '/api/dashboard',
+      uploads: '/api/users/:userId/uploads',
+      outreach: '/api/outreach',
+      gmail: '/api/auth/gmail',
+      outlook: '/api/auth/outlook'
+    }
+  });
+});
+
 // Healthcheck
 app.get('/api/health', (req, res) => {
   res.json({ ok: true, service: 'backend', env: process.env.NODE_ENV || 'development' });
