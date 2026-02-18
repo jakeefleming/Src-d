@@ -6,6 +6,8 @@ import { parseCSV, companyToTarget, inferIndustryFromText } from '../utils/csvPa
 import { thesisToCsv } from '../utils/thesisToCsvService.js';
 import { runScoring } from '../utils/scoringService.js';
 
+const DEFAULT_EBITDA_PER_EMPLOYEE = Number(process.env.EBITDA_PER_EMPLOYEE || 200000);
+
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
     const err = new Error('Database not connected. Set MONGODB_URI to enable persistence.');
@@ -71,6 +73,61 @@ function normalizeName(name) {
     .replace(/\s+/g, ' '); // Collapse multiple spaces to single space
 }
 
+function firstNonEmpty(...values) {
+  for (const value of values) {
+    if (value == null) continue;
+    const text = String(value).trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+function toNumber(value) {
+  if (value == null) return NaN;
+  if (typeof value === 'number') return value;
+  const cleaned = String(value).replace(/[^0-9.-]/g, '');
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function estimateEbitdaFromHeadcount(headcountValue) {
+  const headcount = toNumber(headcountValue);
+  if (!Number.isFinite(headcount) || headcount <= 0) return '';
+  if (!Number.isFinite(DEFAULT_EBITDA_PER_EMPLOYEE) || DEFAULT_EBITDA_PER_EMPLOYEE <= 0) return '';
+  const ebitdaMillions = (headcount * DEFAULT_EBITDA_PER_EMPLOYEE) / 1_000_000;
+  return ebitdaMillions.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function resolveCompanyEbitda(target, scraped = {}) {
+  const explicit = firstNonEmpty(
+    target?.ebitda,
+    scraped?.ebitda,
+    scraped?.estimated_ebitda,
+    target?.['EBITDA ($M)']
+  );
+  if (explicit) return explicit;
+  return estimateEbitdaFromHeadcount(
+    target?.headcount ?? scraped?.headcount ?? scraped?.employees ?? scraped?.estimated_num_employees
+  );
+}
+
+function resolveCompanyCountry(target, scraped = {}) {
+  const explicit = firstNonEmpty(
+    scraped?.country,
+    scraped?.hq_country,
+    scraped?.hqCountry,
+    scraped?.headquarters_country,
+    target?.country,
+    target?.location,
+    scraped?.location,
+    scraped?.city
+  );
+  if (!explicit) return 'Unknown';
+  if (!explicit.includes(',')) return explicit;
+  const parts = explicit.split(',').map((p) => p.trim()).filter(Boolean);
+  return parts[parts.length - 1] || explicit;
+}
+
 /**
  * Run thesis-based scoring in the background and update Target scores and upload processingResults.
  * Does not block the request; safe to run after pip install (nodemon may restart).
@@ -88,6 +145,9 @@ async function runThesisScoringInBackground(userId, uploadId, processingResults,
     website: t.website,
     revenue: t.revenue,
     ...(t.scrapedData || {}),
+    country: resolveCompanyCountry(t, t.scrapedData || {}),
+    // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
+    ebitda: resolveCompanyEbitda(t, t.scrapedData || {}),
   }));
   const scores = await runScoring(thesisCsv, companiesForScoring);
   const scoresByNorm = Object.fromEntries(
@@ -203,7 +263,7 @@ export async function updateUpload(req, res, next) {
                   target.description = scraped.description || scraped.summary || target.description;
                   target.website = scraped.website || scraped.url || target.website || '';
                   target.revenue = scraped.revenue || scraped.revenue_range || target.revenue || '';
-                  target.ebitda = scraped.ebitda || scraped.estimated_ebitda || target.ebitda || '';
+                  target.ebitda = resolveCompanyEbitda(target, scraped);
                   target.scrapedData = scraped; // Store full scraped data object
                 } else {
                   // Even if no scraped data matched, try to infer industry from target's description
@@ -215,8 +275,16 @@ export async function updateUpload(req, res, next) {
                   }
                 }
               });
+              // Ensure every company has an EBITDA value (explicit or estimated from headcount) before scoring/persisting.
+              csvTargets.forEach((target) => {
+                target.ebitda = resolveCompanyEbitda(target, target.scrapedData || {});
+              });
               console.log(`Matched ${matchedCount} of ${processingResults.length} scraped results to CSV targets`);
             }
+            // Also backfill EBITDA when we only have CSV/headcount and no scraped matches.
+            csvTargets.forEach((target) => {
+              target.ebitda = resolveCompanyEbitda(target, target.scrapedData || {});
+            });
 
             // Step 3b: Run thesis-based scoring if user has a thesis
             try {
@@ -230,8 +298,10 @@ export async function updateUpload(req, res, next) {
                   description: t.description,
                   website: t.website,
                   revenue: t.revenue,
-                  ebitda: t.ebitda,
                   ...(t.scrapedData || {}),
+                  country: resolveCompanyCountry(t, t.scrapedData || {}),
+                  // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
+                  ebitda: resolveCompanyEbitda(t, t.scrapedData || {}),
                 }));
                 const scores = await runScoring(thesisCsv, companiesForScoring);
                 const scoresByNorm = Object.fromEntries(

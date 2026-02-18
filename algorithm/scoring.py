@@ -17,6 +17,7 @@ import sys
 import json
 import pandas as pd
 import numpy as np
+from scipy import sparse as sp
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
@@ -234,6 +235,14 @@ def _location_lists_match(thesis_locations, company_locations):
 def companies_to_dataframe(companies):
     """Convert companies list to dataframe with standardized column names."""
     rows = []
+    ebitda_source_counts = {
+        "ebitda": 0,
+        "EBITDA ($M)": 0,
+        "estimated_ebitda": 0,
+        "missing": 0,
+    }
+    ebitda_missing_names = []
+    ebitda_examples = []
     for i, c in enumerate(companies):
         name = c.get("name") or c.get("company") or c.get("company_name") or f"Company {i+1}"
         desc = c.get("description") or c.get("summary") or c.get("products") or ""
@@ -250,6 +259,16 @@ def companies_to_dataframe(companies):
         # Backend sends ebitda (coalesced from target.ebitda or scrapedData.estimated_ebitda); accept all variants
         raw = c.get("ebitda") or c.get("EBITDA ($M)") or c.get("estimated_ebitda")
         ebitda = _safe_str(raw) if raw is not None else ""
+        ebitda_source = "missing"
+        for key in ("ebitda", "EBITDA ($M)", "estimated_ebitda"):
+            if _has_content(c.get(key)):
+                ebitda_source = key
+                break
+        ebitda_source_counts[ebitda_source] += 1
+        if ebitda_source == "missing":
+            ebitda_missing_names.append(name)
+        elif len(ebitda_examples) < 10:
+            ebitda_examples.append({"name": name, "source": ebitda_source, "value": ebitda})
         revenue = _safe_str(c.get("revenue") or c.get("Revenue ($M)") or "")
         
         # Build profile for description fallback
@@ -266,6 +285,21 @@ def companies_to_dataframe(companies):
             "Revenue Characteristics": revchar,
             "Description": desc if desc else profile,
         })
+    print("[scoring][ebitda] Source breakdown from inbound company payload:", file=sys.stderr)
+    for source in ("ebitda", "EBITDA ($M)", "estimated_ebitda", "missing"):
+        print(f"  - {source}: {ebitda_source_counts[source]}", file=sys.stderr)
+    if ebitda_examples:
+        print("[scoring][ebitda] Example values (first 10 non-missing):", file=sys.stderr)
+        for ex in ebitda_examples:
+            print(f"  - {ex['name']}: source={ex['source']} value={repr(ex['value'])}", file=sys.stderr)
+    if ebitda_missing_names:
+        preview = ebitda_missing_names[:10]
+        suffix = " ..." if len(ebitda_missing_names) > 10 else ""
+        print(
+            f"[scoring][ebitda] Companies missing EBITDA-like fields ({len(ebitda_missing_names)}): "
+            f"{preview}{suffix}",
+            file=sys.stderr,
+        )
     return pd.DataFrame(rows)
 
 
@@ -298,6 +332,7 @@ def compute_dynamic_weights(thesis_row, thesis_columns):
 
     # Determine which groups have thesis content
     groups_with_content = set()
+    activation_trace = []
     for col in thesis_columns:
         col_norm = _normalize_col_for_match(col)
         if not col_norm:
@@ -314,14 +349,32 @@ def compute_dynamic_weights(thesis_row, thesis_columns):
         if group is not None:
             val = thesis_row.get(col, "") if hasattr(thesis_row, "get") else getattr(thesis_row, col, "")
             has_val = _has_content(val)
+            forced_num_by_ebitda_col = (group == "num" and ("ebitda" in col_norm or "ebida" in col_norm))
+            activation_trace.append({
+                "column": str(col),
+                "normalized": col_norm,
+                "mapped_group": group,
+                "value": _safe_str(val),
+                "has_content": has_val,
+                "forced_num_by_ebitda_column": forced_num_by_ebitda_col and not has_val,
+            })
             if has_val:
                 groups_with_content.add(group)
-            elif group == "num" and ("ebitda" in col_norm or "ebida" in col_norm):
+            elif forced_num_by_ebitda_col:
                 groups_with_content.add(group)
     
     # If no content at all, use description as fallback
     if not groups_with_content:
         groups_with_content.add("desc_text")
+        activation_trace.append({
+            "column": "<fallback>",
+            "normalized": "",
+            "mapped_group": "desc_text",
+            "value": "",
+            "has_content": False,
+            "forced_num_by_ebitda_column": False,
+            "note": "No thesis fields had content; using desc_text fallback",
+        })
     
     # Assign weights only to groups with content
     weights = {}
@@ -335,7 +388,7 @@ def compute_dynamic_weights(thesis_row, thesis_columns):
     if total_base > 0:
         weights = {k: v / total_base for k, v in weights.items()}
     
-    return weights, groups_with_content
+    return weights, groups_with_content, activation_trace
 
 
 def build_feature_matrix(combined, cols, gtype, numeric_pipe):
@@ -383,6 +436,38 @@ def build_feature_matrix(combined, cols, gtype, numeric_pipe):
             return trans.fit_transform(X)
         except ValueError:
             return None
+
+
+def _vector_has_signal(vec):
+    """Return True when a thesis vector is non-empty/non-zero."""
+    if vec is None:
+        return False
+    if sp.issparse(vec):
+        return vec.nnz > 0
+    arr = np.asarray(vec)
+    if arr.size == 0:
+        return False
+    return np.any(np.abs(arr) > 1e-12)
+
+
+def _numeric_similarity_from_distance(mat):
+    """
+    Stable numeric similarity using distance-to-thesis instead of cosine.
+    This avoids 1D cosine collapsing to +/-1 after scaling.
+    """
+    arr = np.asarray(mat)
+    if arr.ndim != 2 or arr.shape[0] < 2:
+        return np.array([])
+    thesis = arr[0]
+    companies = arr[1:]
+    dists = np.linalg.norm(companies - thesis, axis=1)
+    if dists.size == 0:
+        return np.array([])
+    scale = np.percentile(dists, 75)
+    if not np.isfinite(scale) or scale <= 1e-9:
+        scale = dists.max() if np.isfinite(dists.max()) and dists.max() > 1e-9 else 1.0
+    sims = 1.0 / (1.0 + (dists / scale))
+    return np.clip(sims, 0.0, 1.0)
 
 
 def main():
@@ -461,7 +546,7 @@ def main():
         thesis_row = thesis_row[~thesis_row.index.duplicated(keep="first")]
 
     # Compute DYNAMIC WEIGHTS based on thesis content
-    weights, active_groups = compute_dynamic_weights(thesis_row, thesis_df.columns)
+    weights, active_groups, activation_trace = compute_dynamic_weights(thesis_row, thesis_df.columns)
 
     # Ensure num (EBITDA/Revenue) is active when: thesis has EBITDA column, or any company has EBITDA/estimated_ebitda
     def _recompute_weights():
@@ -487,6 +572,22 @@ def main():
                     active_groups.add("num")
                     weights = _recompute_weights()
                     break
+
+    print(f"\n{'='*60}", file=sys.stderr)
+    print("THESIS->WEIGHT ACTIVATION TRACE", file=sys.stderr)
+    print(f"{'='*60}", file=sys.stderr)
+    for t in activation_trace:
+        note = t.get("note")
+        if note:
+            print(f"- {note}", file=sys.stderr)
+            continue
+        forced = " (forced num from EBITDA column)" if t.get("forced_num_by_ebitda_column") else ""
+        print(
+            f"- col={repr(t['column'])} -> group={t['mapped_group']} "
+            f"has_content={t['has_content']} value={repr(t['value'])}{forced}",
+            file=sys.stderr,
+        )
+    print(f"{'='*60}\n", file=sys.stderr)
 
     print(f"\n{'='*60}", file=sys.stderr)
     print("DYNAMIC WEIGHTS (based on thesis content):", file=sys.stderr)
@@ -570,6 +671,17 @@ def main():
         mat = build_feature_matrix(combined, cols, group_info["type"], numeric_pipe)
         if mat is not None:
             feature_matrices[group_name] = mat
+            print(
+                f"[scoring][feature_matrix] Built group={group_name} type={group_info['type']} "
+                f"cols={cols} shape={mat.shape}",
+                file=sys.stderr,
+            )
+        else:
+            print(
+                f"[scoring][feature_matrix] Skipped group={group_name} type={group_info['type']} "
+                f"cols={cols} (no usable matrix from available data)",
+                file=sys.stderr,
+            )
 
     if not feature_matrices:
         # Last resort: give everyone 50
@@ -596,18 +708,20 @@ def main():
         # Thesis is row 0, companies are rows 1+
         thesis_vec = mat[0:1]
         company_vecs = mat[1:]
-        
+
+        # Check thesis signal directly; do not infer emptiness from no matches.
+        if not _vector_has_signal(thesis_vec):
+            print(f"[{group_name}] SKIPPED - thesis vector is empty", file=sys.stderr)
+            continue
+
         # Compute similarity: each company vs thesis
-        similarities = cosine_similarity(company_vecs, thesis_vec).ravel()
-        
-        # Check if thesis had content (similarity > 0 for at least some companies)
-        max_sim = similarities.max()
-        variance = similarities.max() - similarities.min()
-        
-        # If thesis field was empty, all similarities will be ~0
-        # In this case, skip this group entirely (don't use centroid)
-        if max_sim < 0.01:
-            print(f"[{group_name}] SKIPPED - thesis field appears empty (max_sim={max_sim:.4f})", file=sys.stderr)
+        if group_name == "num":
+            similarities = _numeric_similarity_from_distance(mat)
+        else:
+            similarities = cosine_similarity(company_vecs, thesis_vec).ravel()
+
+        if similarities.size == 0:
+            print(f"[{group_name}] SKIPPED - could not compute similarities", file=sys.stderr)
             continue
         
         # Store for logging
@@ -630,6 +744,7 @@ def main():
     # Normalize by total weight used
     if total_used_weight > 0:
         weighted_similarities /= total_used_weight
+    print(f"[scoring] Used weights after skip/availability: {used_weights}", file=sys.stderr)
     
     # Log combined scores
     print(f"{'='*60}", file=sys.stderr)

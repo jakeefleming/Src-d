@@ -4,6 +4,8 @@ import Dashboard from '../models/Dashboard.js';
 import { thesisToCsv } from '../utils/thesisToCsvService.js';
 import { runScoring } from '../utils/scoringService.js';
 
+const DEFAULT_EBITDA_PER_EMPLOYEE = Number(process.env.EBITDA_PER_EMPLOYEE || 200000);
+
 function assertDBConnected() {
   if (!User.db?.client?.topology?.isConnected?.() && !process.env.MONGODB_URI) {
     const err = new Error('Database not connected. Set MONGODB_URI to enable persistence.');
@@ -61,6 +63,61 @@ function normalizeName(name) {
   return (name || '').toLowerCase().trim().replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ');
 }
 
+function firstNonEmpty(...values) {
+  for (const value of values) {
+    if (value == null) continue;
+    const text = String(value).trim();
+    if (text) return text;
+  }
+  return '';
+}
+
+function toNumber(value) {
+  if (value == null) return NaN;
+  if (typeof value === 'number') return value;
+  const cleaned = String(value).replace(/[^0-9.-]/g, '');
+  const parsed = Number(cleaned);
+  return Number.isFinite(parsed) ? parsed : NaN;
+}
+
+function estimateEbitdaFromHeadcount(headcountValue) {
+  const headcount = toNumber(headcountValue);
+  if (!Number.isFinite(headcount) || headcount <= 0) return '';
+  if (!Number.isFinite(DEFAULT_EBITDA_PER_EMPLOYEE) || DEFAULT_EBITDA_PER_EMPLOYEE <= 0) return '';
+  const ebitdaMillions = (headcount * DEFAULT_EBITDA_PER_EMPLOYEE) / 1_000_000;
+  return ebitdaMillions.toFixed(2).replace(/\.?0+$/, '');
+}
+
+function resolveCompanyEbitda(target, scraped = {}) {
+  const explicit = firstNonEmpty(
+    target?.ebitda,
+    scraped?.ebitda,
+    scraped?.estimated_ebitda,
+    target?.['EBITDA ($M)']
+  );
+  if (explicit) return explicit;
+  return estimateEbitdaFromHeadcount(
+    target?.headcount ?? scraped?.headcount ?? scraped?.employees ?? scraped?.estimated_num_employees
+  );
+}
+
+function resolveCompanyCountry(target, scraped = {}) {
+  const explicit = firstNonEmpty(
+    scraped?.country,
+    scraped?.hq_country,
+    scraped?.hqCountry,
+    scraped?.headquarters_country,
+    target?.country,
+    target?.location,
+    scraped?.location,
+    scraped?.city
+  );
+  if (!explicit) return 'Unknown';
+  if (!explicit.includes(',')) return explicit;
+  const parts = explicit.split(',').map((p) => p.trim()).filter(Boolean);
+  return parts[parts.length - 1] || explicit;
+}
+
 // Run thesis scoring in the background (avoids request timeout and server restart during pip/scoring)
 async function runRescoreInBackground(userId) {
   const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
@@ -84,6 +141,9 @@ async function runRescoreInBackground(userId) {
     location: t.location,
     headcount: t.headcount,
     ...(t.scrapedData || {}),
+    country: resolveCompanyCountry(t, t.scrapedData || {}),
+    // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
+    ebitda: resolveCompanyEbitda(t, t.scrapedData || {}),
   }));
   let scores;
   try {
@@ -145,11 +205,12 @@ export async function rescoreTargets(req, res, next) {
         description: t.description,
         website: t.website,
         revenue: t.revenue,
-        // Use stored ebitda, or estimated_ebitda from scraped data (so scoring always sees it when present)
-        ebitda: (t.ebitda != null && t.ebitda !== '') ? t.ebitda : (scraped.ebitda || scraped.estimated_ebitda || ''),
         location: t.location,
         headcount: t.headcount,
         ...scraped,
+        country: resolveCompanyCountry(t, scraped),
+        // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
+        ebitda: resolveCompanyEbitda(t, scraped),
       };
     });
 
