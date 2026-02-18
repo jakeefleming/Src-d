@@ -235,7 +235,8 @@ export async function handleGoogleSignInCallback(req, res, next) {
     const token = generateToken(user._id);
     
     // Redirect to frontend with token
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, ''); // Remove trailing slash
+    console.log(`[Google OAuth] Redirecting to: ${frontendUrl}/auth/callback`);
     res.redirect(`${frontendUrl}/auth/callback?token=${token}&user=${encodeURIComponent(JSON.stringify(user.toJSON()))}`);
   } catch (error) {
     console.error('Google Sign-In callback failed:', error);
@@ -319,7 +320,8 @@ export async function handleMicrosoftSignInCallback(req, res, next) {
     const token = generateToken(user._id);
     
     // Redirect to frontend with token
-    const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:5173';
+    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, ''); // Remove trailing slash
+    console.log(`[Microsoft OAuth] Redirecting to: ${frontendUrl}/auth/callback`);
     res.redirect(`${frontendUrl}/auth/callback?token=${token}&user=${encodeURIComponent(JSON.stringify(user.toJSON()))}`);
   } catch (error) {
     console.error('Microsoft Sign-In callback failed:', error);
