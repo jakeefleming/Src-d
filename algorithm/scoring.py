@@ -218,7 +218,7 @@ REGION_ALIASES = {
     "latin america": {"brazil", "mexico", "argentina", "chile", "colombia", "peru"},
 }
 
-
+# Extracts the country from a location string
 def _extract_country_normalized(loc):
     """Return lowercase country part of location (e.g. 'Paris, France' -> 'france')."""
     if not loc:
