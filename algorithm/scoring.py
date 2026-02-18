@@ -108,7 +108,7 @@ class MLBBinarizer(BaseEstimator, TransformerMixin):
 
 
 class RangeToBounds(BaseEstimator, TransformerMixin):
-    """Convert range strings like '5-25' to numeric midpoint."""
+    """Convert range strings like '5-25' to low and high bounds (two columns per input column). Single values become (val, val)."""
     def fit(self, X, y=None):
         return self
 
@@ -116,22 +116,28 @@ class RangeToBounds(BaseEstimator, TransformerMixin):
         X = pd.DataFrame(X).astype(str)
         result = []
         for col in X.columns:
-            vals = []
+            lows, highs = [], []
             for v in X[col]:
                 s = str(v).strip()
                 if "-" in s and not s.startswith("-"):
                     parts = s.split("-", 1)
                     try:
                         lo, hi = float(parts[0].strip()), float(parts[1].strip())
-                        vals.append((lo + hi) / 2)
+                        lows.append(lo)
+                        highs.append(hi)
                     except (ValueError, IndexError):
-                        vals.append(np.nan)
+                        lows.append(np.nan)
+                        highs.append(np.nan)
                 else:
                     try:
-                        vals.append(float(s.replace(",", "")))
+                        val = float(s.replace(",", ""))
+                        lows.append(val)
+                        highs.append(val)
                     except ValueError:
-                        vals.append(np.nan)
-            result.append(np.array(vals).reshape(-1, 1))
+                        lows.append(np.nan)
+                        highs.append(np.nan)
+            result.append(np.array(lows).reshape(-1, 1))
+            result.append(np.array(highs).reshape(-1, 1))
         return np.hstack(result) if result else np.array([]).reshape(len(X), 0)
 
 
@@ -187,6 +193,41 @@ US_STATE_NAMES = {
     "washington", "west virginia", "wisconsin", "wyoming",
 }
 
+# EU and Europe (for location matching: thesis "Europe" / "EU" matches companies in any of these)
+EU_COUNTRIES = {
+    "austria", "belgium", "bulgaria", "croatia", "cyprus", "czech republic",
+    "czechia", "denmark", "estonia", "finland", "france", "germany", "greece",
+    "hungary", "ireland", "italy", "latvia", "lithuania", "luxembourg", "malta",
+    "netherlands", "poland", "portugal", "romania", "slovakia", "slovenia",
+    "spain", "sweden",
+}
+
+EUROPE_COUNTRIES = EU_COUNTRIES | {
+    "uk", "united kingdom", "great britain", "england", "scotland", "wales",
+    "norway", "switzerland", "iceland",
+}
+
+REGION_ALIASES = {
+    "europe": EUROPE_COUNTRIES,
+    "eu": EU_COUNTRIES,
+    "european union": EU_COUNTRIES,
+    "north america": {"us", "usa", "united states", "canada", "mexico"},
+    "apac": {"china", "japan", "korea", "south korea", "australia", "india", "singapore", "hong kong", "taiwan"},
+    "asia pacific": {"china", "japan", "korea", "south korea", "australia", "india", "singapore", "hong kong", "taiwan"},
+    "latam": {"brazil", "mexico", "argentina", "chile", "colombia", "peru"},
+    "latin america": {"brazil", "mexico", "argentina", "chile", "colombia", "peru"},
+}
+
+
+def _extract_country_normalized(loc):
+    """Return lowercase country part of location (e.g. 'Paris, France' -> 'france')."""
+    if not loc:
+        return ""
+    s = str(loc).strip().lower()
+    if "," in s:
+        return s.split(",")[-1].strip()
+    return s
+
 
 def _location_means_us(loc):
     """True if location string is a US alias or a US state (so we treat it as from the US)."""
@@ -205,15 +246,35 @@ def _location_means_us(loc):
     return False
 
 
+def _location_in_region_set(loc, country_set):
+    """True if location's country is in the set, or (for North America) if loc is US state."""
+    if not loc or not country_set:
+        return False
+    c = _extract_country_normalized(loc)
+    if c in country_set:
+        return True
+    # North America set has "us"/"usa"/"united states" but not US states; treat US states as in region
+    if {"us", "usa", "united states"} & country_set and _location_means_us(loc):
+        return True
+    return False
+
+
 def _locations_overlap(a, b):
-    """True if two location strings match (exact, one contains the other, or both mean US)."""
+    """True if two location strings match (exact, one contains the other, both US, or region alias vs country)."""
     if not a or not b:
         return False
     a, b = str(a).strip(), str(b).strip()
+    a_lower = a.lower()
+    b_lower = b.lower()
     if a == b or (a in b) or (b in a):
         return True
     # US equivalence: US, USA, America, United States, United States of America = same
     if _location_means_us(a) and _location_means_us(b):
+        return True
+    # Region alias: thesis "Europe" / "EU" / "North America" etc. matches company in that region
+    if a_lower in REGION_ALIASES and _location_in_region_set(b, REGION_ALIASES[a_lower]):
+        return True
+    if b_lower in REGION_ALIASES and _location_in_region_set(a, REGION_ALIASES[b_lower]):
         return True
     return False
 
