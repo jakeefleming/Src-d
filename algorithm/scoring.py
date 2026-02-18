@@ -108,7 +108,7 @@ class MLBBinarizer(BaseEstimator, TransformerMixin):
 
 
 class RangeToBounds(BaseEstimator, TransformerMixin):
-    """Convert range strings like '5-25' to numeric midpoint."""
+    """Convert range strings like '5-25' to low and high bounds (two columns per input column). Single values become (val, val)."""
     def fit(self, X, y=None):
         return self
 
@@ -116,22 +116,28 @@ class RangeToBounds(BaseEstimator, TransformerMixin):
         X = pd.DataFrame(X).astype(str)
         result = []
         for col in X.columns:
-            vals = []
+            lows, highs = [], []
             for v in X[col]:
                 s = str(v).strip()
                 if "-" in s and not s.startswith("-"):
                     parts = s.split("-", 1)
                     try:
                         lo, hi = float(parts[0].strip()), float(parts[1].strip())
-                        vals.append((lo + hi) / 2)
+                        lows.append(lo)
+                        highs.append(hi)
                     except (ValueError, IndexError):
-                        vals.append(np.nan)
+                        lows.append(np.nan)
+                        highs.append(np.nan)
                 else:
                     try:
-                        vals.append(float(s.replace(",", "")))
+                        val = float(s.replace(",", ""))
+                        lows.append(val)
+                        highs.append(val)
                     except ValueError:
-                        vals.append(np.nan)
-            result.append(np.array(vals).reshape(-1, 1))
+                        lows.append(np.nan)
+                        highs.append(np.nan)
+            result.append(np.array(lows).reshape(-1, 1))
+            result.append(np.array(highs).reshape(-1, 1))
         return np.hstack(result) if result else np.array([]).reshape(len(X), 0)
 
 
