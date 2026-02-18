@@ -33,6 +33,7 @@ import csvProcessorRoutes from './routes/csvProcessorRoutes.js';
 import outreachRoutes from './routes/outreachRoutes.js';
 import gmailRoutes from './routes/gmailRoutes.js';
 import outlookRoutes from './routes/outlookRoutes.js';
+import estimateRoutes from './routes/estimateRoutes.js';
 import { ensureScoringDependencies } from './utils/scoringService.js';
 
 const app = express();
@@ -62,6 +63,7 @@ app.use('/api/users/:userId/uploads', uploadRoutes);
 app.use('/api/targets', targetRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/process-csv', csvProcessorRoutes);
+app.use('/api/estimates', estimateRoutes);
 app.use('/api/outreach', outreachRoutes);
 app.use('/api/auth/gmail', gmailRoutes);
 app.use('/api/auth/outlook', outlookRoutes);

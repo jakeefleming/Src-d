@@ -6,6 +6,7 @@ import ReachOutModal from '../components/ReachOutModal';
 import OutreachSummaryCard from '../components/OutreachSummaryCard';
 import { useTargetStore } from '../stores/targetStore';
 import { apiGetCompanyOutreach } from '../lib/outreach.js';
+import { apiGetEbitdaPerEmployee } from '../lib/estimates.js';
 
 const STAGES = [
   { label: 'Outreach', value: 'outreach' },
@@ -43,12 +44,14 @@ function CompanyProfile() {
   const [isReachOutOpen, setIsReachOutOpen] = useState(false);
   const [activeContactId, setActiveContactId] = useState('');
   
-  // EBITDA per employee setting (default $200,000) - sync with Targets page
+  // EBITDA per employee: manual override (localStorage) and AI-estimated for this company's industry
   const [ebitdaPerEmployee, setEbitdaPerEmployee] = useState(() => {
     const saved = localStorage.getItem('ebitdaPerEmployee');
     return saved ? parseFloat(saved) : 200000;
   });
-  
+  const [dynamicEbitdaPerEmployee, setDynamicEbitdaPerEmployee] = useState(null); // null = loading or none, number = from API
+  const [useManualOverride, setUseManualOverride] = useState(false); // when true, use ebitdaPerEmployee instead of dynamic
+
   // Update when localStorage changes (from Targets page)
   useEffect(() => {
     const handleStorageChange = () => {
@@ -58,13 +61,30 @@ function CompanyProfile() {
       }
     };
     window.addEventListener('storage', handleStorageChange);
-    // Also check on mount/update
     const saved = localStorage.getItem('ebitdaPerEmployee');
     if (saved) {
       setEbitdaPerEmployee(parseFloat(saved));
     }
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
+
+  // Fetch AI-estimated EBITDA per employee for this company's industry/description
+  useEffect(() => {
+    if (!target) {
+      setDynamicEbitdaPerEmployee(null);
+      return;
+    }
+    setUseManualOverride(false);
+    const industry = target.industry || target.scrapedData?.industry || target.scrapedData?.sector || '';
+    const description = target.description || target.scrapedData?.description || target.scrapedData?.summary || target.scrapedData?.products || '';
+    setDynamicEbitdaPerEmployee(null);
+    apiGetEbitdaPerEmployee(industry, description).then((val) => {
+      setDynamicEbitdaPerEmployee(val);
+    }).catch(() => {
+      setDynamicEbitdaPerEmployee(null);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only refetch when identity/industry/description change
+  }, [target?._id, target?.industry, target?.description, target?.scrapedData?.industry, target?.scrapedData?.description]);
 
   // Load targets and find the matching one
   useEffect(() => {
@@ -279,9 +299,10 @@ function CompanyProfile() {
                        (typeof headcountValue === 'string' && headcountValue.trim() ? 
                         parseInt(headcountValue.replace(/[^0-9]/g, ''), 10) : null);
   
-  // Calculate EBITDA estimate: employees * ebitdaPerEmployee (from localStorage)
-  const ebitdaEstimate = headcountNum && headcountNum > 0 ? headcountNum * ebitdaPerEmployee : null;
-  
+  // Use manual override if user set it, else AI-estimated when available, else localStorage default
+  const effectiveEbitdaPerEmployee = useManualOverride ? ebitdaPerEmployee : (dynamicEbitdaPerEmployee ?? ebitdaPerEmployee);
+  const ebitdaEstimate = headcountNum && headcountNum > 0 ? headcountNum * effectiveEbitdaPerEmployee : null;
+
   const company = {
     name: target.name,
     industry: target.industry || scraped.industry || scraped.sector || 'Uncategorized',
@@ -292,6 +313,8 @@ function CompanyProfile() {
     headcount: headcountValue,
     headcountNum: headcountNum,
     ebitdaEstimate: ebitdaEstimate,
+    effectiveEbitdaPerEmployee,
+    useDynamicEbitda: !useManualOverride && dynamicEbitdaPerEmployee != null,
     keyHighlights,
     scrapedData: target.scrapedData || null,
   };
@@ -387,33 +410,41 @@ function CompanyProfile() {
           </div>
         </div>
 
-        {/* EBITDA Per Employee Setting */}
+        {/* EBITDA Per Employee: AI-estimated for industry + optional override */}
         {company.headcountNum && company.headcountNum > 0 && (
           <div className="bg-white rounded-xl shadow p-4 sm:p-6 mb-6">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <label className="text-sm font-medium text-gray-700 whitespace-nowrap">
-                Estimated EBITDA per Employee:
+                EBITDA per Employee:
               </label>
+              {company.useDynamicEbitda ? (
+                <span className="text-sm text-gray-700">
+                  <span className="font-medium">${(company.effectiveEbitdaPerEmployee / 1000).toFixed(0)}K</span>
+                  <span className="text-gray-500 ml-1">(AI-estimated for this industry)</span>
+                </span>
+              ) : (
+                <span className="text-sm text-gray-500">Loading estimate…</span>
+              )}
+              <span className="text-gray-400">|</span>
+              <label className="text-sm text-gray-600">Override:</label>
               <div className="flex items-center gap-2">
                 <span className="text-gray-600">$</span>
                 <input
                   type="text"
                   value={ebitdaPerEmployee.toLocaleString()}
                   onChange={(e) => {
-                    // Remove commas and parse the number
+                    setUseManualOverride(true);
                     const cleaned = e.target.value.replace(/,/g, '');
                     const val = parseFloat(cleaned);
                     if (!isNaN(val) && val >= 0) {
                       setEbitdaPerEmployee(val);
                       localStorage.setItem('ebitdaPerEmployee', val.toString());
                     } else if (cleaned === '' || cleaned === '-') {
-                      // Allow empty or just minus sign while typing
                       setEbitdaPerEmployee(0);
                       localStorage.setItem('ebitdaPerEmployee', '0');
                     }
                   }}
                   onBlur={(e) => {
-                    // Ensure we have a valid number on blur
                     const cleaned = e.target.value.replace(/,/g, '');
                     const val = parseFloat(cleaned);
                     if (isNaN(val) || val < 0) {
@@ -483,7 +514,8 @@ function CompanyProfile() {
                 <p className="mt-1 text-gray-900 font-semibold">
                   ${(company.ebitdaEstimate / 1000000).toFixed(1)}M
                   <span className="text-xs font-normal text-gray-500 ml-2">
-                    ({company.headcountNum.toLocaleString()} × ${(ebitdaPerEmployee / 1000).toFixed(0)}K)
+                    ({company.headcountNum.toLocaleString()} × ${(company.effectiveEbitdaPerEmployee / 1000).toFixed(0)}K
+                    {company.useDynamicEbitda ? ' AI-est.' : ''})
                   </span>
                 </p>
               </div>
