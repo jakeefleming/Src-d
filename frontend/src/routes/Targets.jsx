@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Header from '../components/Header';
 import Button from '../components/Button';
+import { getFitScoreColors, getFitScoreDisplay } from '../utils/fitScoreColors.js';
 import { useTargetStore } from '../stores/targetStore';
 import { Link } from 'react-router-dom';
 
@@ -8,6 +9,13 @@ function getScore(c) {
   const raw = c?.score ?? c?.scrapedData?.score ?? c?.scrapedData?.fit_score ?? 0;
   const num = typeof raw === 'number' ? raw : Number(raw);
   return Number.isFinite(num) ? Math.round(Math.max(0, Math.min(100, num))) : 0;
+}
+
+function getScoreForDisplay(c) {
+  const raw = c?.score ?? c?.scrapedData?.score ?? c?.scrapedData?.fit_score;
+  if (raw == null || raw === '') return null;
+  const num = typeof raw === 'number' ? raw : Number(raw);
+  return Number.isFinite(num) ? Math.round(Math.max(0, Math.min(100, num <= 1 ? num * 100 : num))) : null;
 }
 
 function Carousel({ items }) {
@@ -68,9 +76,15 @@ function Carousel({ items }) {
           <span className="text-gray-400">•</span>
           <span className="text-sm text-gray-600">{current.location || 'N/A'}</span>
         </div>
-        <span className="inline-flex items-center justify-center min-w-[4rem] bg-emerald-50 text-emerald-800 border-2 border-emerald-400 text-base font-bold px-4 py-2 rounded-lg mb-4">
-          Fit: {getScore(current)}%
-        </span>
+        {(() => {
+          const s = getScoreForDisplay(current);
+          const { text: textColor, border: borderColor, bg: bgColor } = getFitScoreColors(s);
+          return (
+            <span className={`inline-flex items-center justify-center min-w-[4rem] border-2 text-base font-bold px-4 py-2 rounded-lg mb-4 ${bgColor} ${textColor} ${borderColor}`}>
+              Fit: {getFitScoreDisplay(s)}
+            </span>
+          );
+        })()}
         {current.description && (
           <p className="mt-4 text-gray-700 text-sm leading-relaxed max-w-2xl mx-auto">{current.description}</p>
         )}
@@ -98,11 +112,10 @@ function Carousel({ items }) {
 }
 
 function ScoreBadge({ score }) {
-  const val = Math.round(Math.max(0, Math.min(100, score ?? 0)));
-  const color = val >= 90 ? 'bg-emerald-50 text-emerald-800 border-emerald-400' : val >= 70 ? 'bg-amber-50 text-amber-800 border-amber-400' : 'bg-slate-100 text-slate-700 border-slate-300';
+  const { text: textColor, border: borderColor, bg: bgColor } = getFitScoreColors(score);
   return (
-    <span className={`inline-flex items-center gap-1 min-w-[4rem] justify-center ${color} text-sm font-bold px-3 py-1.5 rounded-lg border-2`}>
-      Fit: {val}%
+    <span className={`inline-flex items-center gap-1 min-w-[4rem] justify-center text-sm font-bold px-3 py-1.5 rounded-lg border-2 ${bgColor} ${textColor} ${borderColor}`}>
+      Fit: {getFitScoreDisplay(score)}
     </span>
   );
 }
@@ -359,26 +372,24 @@ function Targets() {
                   <div className="mt-2 text-sm text-gray-700 space-y-1">
                     <p>Location: {company.location || company.scrapedData?.location || company.scrapedData?.city || 'N/A'}</p>
                     {(() => {
-                      const headcount = company.headcount || company.scrapedData?.headcount || company.scrapedData?.employees || company.scrapedData?.estimated_num_employees;
+                      const headcount = company.headcount ?? company.scrapedData?.headcount ?? company.scrapedData?.employees ?? company.scrapedData?.estimated_num_employees;
                       const headcountNum = typeof headcount === 'number' ? headcount : (typeof headcount === 'string' && headcount.trim() ? parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
-                      if (headcountNum && headcountNum > 0) {
-                        const ebitda = headcountNum * ebitdaPerEmployee;
-                        return (
-                          <>
-                            <p className="text-gray-600">
-                              <span className="font-medium">Employees:</span> {headcountNum.toLocaleString()}
-                            </p>
-                            <p className="text-gray-900 font-semibold">
-                              <span className="font-medium">Est. EBITDA:</span> ${(ebitda / 1000000).toFixed(1)}M
-                            </p>
-                          </>
-                        );
-                      }
-                      return null;
+                      const employeesDisplay = headcountNum != null && headcountNum > 0 ? headcountNum.toLocaleString() : 'NA';
+                      const ebitdaDisplay = headcountNum != null && headcountNum > 0 ? `$${(headcountNum * ebitdaPerEmployee / 1000000).toFixed(1)}M` : 'NA';
+                      return (
+                        <>
+                          <p className="text-gray-600">
+                            <span className="font-medium">Employees:</span> {employeesDisplay}
+                          </p>
+                          <p className="text-gray-900 font-semibold">
+                            <span className="font-medium">Est. EBITDA:</span> {ebitdaDisplay}
+                          </p>
+                        </>
+                      );
                     })()}
                   </div>
                   <div className="mt-3 flex items-center justify-between">
-                    <ScoreBadge score={getScore(company)} />
+                    <ScoreBadge score={getScoreForDisplay(company)} />
                     <Button 
                       variant="secondary"
                       className="text-sm"
