@@ -1,7 +1,7 @@
 import Target from '../models/Target.js';
 import User from '../models/User.js';
 import Dashboard from '../models/Dashboard.js';
-import { thesisToCsv } from '../utils/thesisToCsvService.js';
+import { thesisToCsv, thesisToCustomWeights } from '../utils/thesisToCsvService.js';
 import { runScoring } from '../utils/scoringService.js';
 
 const DEFAULT_EBITDA_PER_EMPLOYEE = Number(process.env.EBITDA_PER_EMPLOYEE || 200000);
@@ -126,8 +126,15 @@ async function runRescoreInBackground(userId) {
   const targets = await Target.find({ userId, stage: null }).lean();
   if (targets.length === 0) return;
   let thesisCsv;
+  let customWeights = {};
   try {
     thesisCsv = await thesisToCsv(thesisText);
+    try {
+      customWeights = await thesisToCustomWeights(thesisText);
+    } catch (weightErr) {
+      console.warn('Re-score (background) custom weights skipped:', weightErr?.message || weightErr);
+      customWeights = {};
+    }
   } catch (err) {
     console.error('Re-score (background) thesisToCsv error:', err);
     return;
@@ -147,7 +154,7 @@ async function runRescoreInBackground(userId) {
   }));
   let scores;
   try {
-    scores = await runScoring(thesisCsv, companies);
+    scores = await runScoring(thesisCsv, companies, { customWeights });
   } catch (err) {
     console.error('Re-score (background) runScoring error:', err);
     return;
@@ -189,8 +196,15 @@ export async function rescoreTargets(req, res, next) {
     }
 
     let thesisCsv;
+    let customWeights = {};
     try {
       thesisCsv = await thesisToCsv(thesisText);
+      try {
+        customWeights = await thesisToCustomWeights(thesisText);
+      } catch (weightErr) {
+        console.warn('Re-score custom weights skipped:', weightErr?.message || weightErr);
+        customWeights = {};
+      }
     } catch (err) {
       console.error('Re-score thesisToCsv error:', err);
       const msg = err.message || 'Thesis-to-CSV failed';
@@ -216,7 +230,7 @@ export async function rescoreTargets(req, res, next) {
 
     let scores;
     try {
-      scores = await runScoring(thesisCsv, companies);
+      scores = await runScoring(thesisCsv, companies, { customWeights });
     } catch (err) {
       console.error('Re-score runScoring error:', err);
       const msg = err.message || 'Scoring failed';

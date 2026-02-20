@@ -20,6 +20,44 @@ const EXPECTED_COLUMNS = [
   'Description',
 ];
 
+const SCORING_GROUP_KEYS = [
+  'industry_text',
+  'country',
+  'desc_text',
+  'model_text',
+  'ownership',
+  'num',
+  'revchar_text',
+];
+
+const WEIGHT_KEY_ALIASES = {
+  industry: 'industry_text',
+  industry_text: 'industry_text',
+  'industry / sector': 'industry_text',
+  sector: 'industry_text',
+  country: 'country',
+  'hq country': 'country',
+  geography: 'country',
+  location: 'country',
+  description: 'desc_text',
+  desc: 'desc_text',
+  desc_text: 'desc_text',
+  'business model': 'model_text',
+  model: 'model_text',
+  model_text: 'model_text',
+  ownership: 'ownership',
+  'ownership type': 'ownership',
+  num: 'num',
+  numeric: 'num',
+  numerics: 'num',
+  financials: 'num',
+  ebitda: 'num',
+  revenue: 'num',
+  revchar: 'revchar_text',
+  revchar_text: 'revchar_text',
+  'revenue characteristics': 'revchar_text',
+};
+
 const COL_INDEX = Object.fromEntries(EXPECTED_COLUMNS.map((c, i) => [c, i]));
 
 const COUNTRY_TOKENS = new Set([
@@ -183,6 +221,48 @@ function autoRepairThesisRow(values, thesisText) {
   }
 
   return { repaired, actions };
+}
+
+function normalizeWeightKey(rawKey) {
+  const key = String(rawKey || '').trim().toLowerCase();
+  return WEIGHT_KEY_ALIASES[key] || null;
+}
+
+function parseWeightsContent(content) {
+  if (!content) return {};
+  let text = String(content).trim();
+  const codeBlockMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (codeBlockMatch) {
+    text = codeBlockMatch[1].trim();
+  }
+
+  const firstObj = text.match(/\{[\s\S]*\}/);
+  if (firstObj) text = firstObj[0];
+
+  let parsed = {};
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+
+  const normalized = {};
+  for (const [k, v] of Object.entries(parsed)) {
+    const mapped = normalizeWeightKey(k);
+    if (!mapped) continue;
+    const num = Number(v);
+    if (!Number.isFinite(num) || num < 0) continue;
+    normalized[mapped] = num;
+  }
+
+  const sum = Object.values(normalized).reduce((a, b) => a + b, 0);
+  if (sum <= 0) return {};
+  const out = {};
+  for (const [k, v] of Object.entries(normalized)) {
+    out[k] = v / sum;
+  }
+  return out;
 }
 
 function normalizeColumnName(name) {
@@ -380,5 +460,47 @@ CRITICAL RULES:
   console.log('Thesis CSV extracted:', csv);
 
   return csv;
+}
+
+/**
+ * Generate thesis-driven custom feature weights for scoring groups.
+ * @param {string} thesisText
+ * @returns {Promise<Object>} normalized weights keyed by scoring group
+ */
+export async function thesisToCustomWeights(thesisText) {
+  if (!thesisText || !thesisText.trim()) return {};
+
+  const response = await openaiClient.chat.completions.create({
+    model: 'gpt-4o-mini',
+    messages: [
+      {
+        role: 'system',
+        content: `You assign portfolio-fit scoring weights from a thesis.
+Return ONLY valid JSON object (no markdown) where keys are exactly:
+${SCORING_GROUP_KEYS.join(', ')}.
+Rules:
+- values are non-negative numbers
+- higher value = higher importance in the thesis
+- if a category is not signaled, use 0
+- focus on signaling strength in thesis text
+- do not include extra keys`,
+      },
+      {
+        role: 'user',
+        content: `Thesis:\n${thesisText.trim()}`,
+      },
+    ],
+    temperature: 0.1,
+    max_tokens: 220,
+  });
+
+  const content = response.choices?.[0]?.message?.content?.trim() || '';
+  const weights = parseWeightsContent(content);
+  if (Object.keys(weights).length > 0) {
+    console.log('[thesis-weights] Custom group weights:', weights);
+  } else {
+    console.log('[thesis-weights] No valid custom weights parsed; fallback to default base weights');
+  }
+  return weights;
 }
 

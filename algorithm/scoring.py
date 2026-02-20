@@ -379,9 +379,14 @@ def compute_dynamic_weights(thesis_row, thesis_columns):
     # Assign weights only to groups with content
     weights = {}
     total_base = 0
+    custom_base_weights = globals().get("_CUSTOM_BASE_WEIGHTS", {}) or {}
     for group_name in groups_with_content:
         if group_name in FEATURE_GROUPS:
-            weights[group_name] = FEATURE_GROUPS[group_name]["base_weight"]
+            custom_val = custom_base_weights.get(group_name)
+            if isinstance(custom_val, (int, float)) and np.isfinite(custom_val) and custom_val > 0:
+                weights[group_name] = float(custom_val)
+            else:
+                weights[group_name] = FEATURE_GROUPS[group_name]["base_weight"]
             total_base += weights[group_name]
     
     # Normalize so weights sum to 1
@@ -475,10 +480,28 @@ def main():
     inp = json.load(sys.stdin)
     thesis_csv = inp.get("thesis_csv", "")
     companies = inp.get("companies", [])
+    custom_weights_raw = inp.get("custom_weights", {})
+    custom_weights = {}
+    if isinstance(custom_weights_raw, dict):
+        for k, v in custom_weights_raw.items():
+            if k not in FEATURE_GROUPS:
+                continue
+            try:
+                num = float(v)
+            except (TypeError, ValueError):
+                continue
+            if np.isfinite(num) and num > 0:
+                custom_weights[k] = num
+    global _CUSTOM_BASE_WEIGHTS
+    _CUSTOM_BASE_WEIGHTS = custom_weights
 
     print(f"\n{'='*60}", file=sys.stderr)
     print("RAW THESIS CSV:", file=sys.stderr)
     print(thesis_csv, file=sys.stderr)
+    if custom_weights:
+        print(f"[scoring] Custom base weights from API: {custom_weights}", file=sys.stderr)
+    else:
+        print("[scoring] No custom base weights provided; using defaults", file=sys.stderr)
     print(f"{'='*60}\n", file=sys.stderr)
 
     if not thesis_csv or not companies:
@@ -550,9 +573,24 @@ def main():
 
     # Ensure num (EBITDA/Revenue) is active when: thesis has EBITDA column, or any company has EBITDA/estimated_ebitda
     def _recompute_weights():
-        total_base = sum(FEATURE_GROUPS.get(g, {}).get("base_weight", 0) for g in active_groups if g in FEATURE_GROUPS)
+        total_base = 0
+        for g in active_groups:
+            if g not in FEATURE_GROUPS:
+                continue
+            custom_val = custom_weights.get(g)
+            if isinstance(custom_val, (int, float)) and np.isfinite(custom_val) and custom_val > 0:
+                total_base += float(custom_val)
+            else:
+                total_base += FEATURE_GROUPS[g]["base_weight"]
         if total_base > 0:
-            return {g: FEATURE_GROUPS[g]["base_weight"] / total_base for g in active_groups if g in FEATURE_GROUPS}
+            out = {}
+            for g in active_groups:
+                if g not in FEATURE_GROUPS:
+                    continue
+                custom_val = custom_weights.get(g)
+                base = float(custom_val) if isinstance(custom_val, (int, float)) and np.isfinite(custom_val) and custom_val > 0 else FEATURE_GROUPS[g]["base_weight"]
+                out[g] = base / total_base
+            return out
         return weights
 
     if "num" not in active_groups:

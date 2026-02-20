@@ -3,7 +3,7 @@ import User from '../models/User.js';
 import Target from '../models/Target.js';
 import Dashboard from '../models/Dashboard.js';
 import { parseCSV, companyToTarget, inferIndustryFromText } from '../utils/csvParser.js';
-import { thesisToCsv } from '../utils/thesisToCsvService.js';
+import { thesisToCsv, thesisToCustomWeights } from '../utils/thesisToCsvService.js';
 import { runScoring } from '../utils/scoringService.js';
 
 const DEFAULT_EBITDA_PER_EMPLOYEE = Number(process.env.EBITDA_PER_EMPLOYEE || 200000);
@@ -138,6 +138,13 @@ async function runThesisScoringInBackground(userId, uploadId, processingResults,
   const thesisText = dashboard?.thesis?.trim();
   if (!thesisText) return;
   const thesisCsv = await thesisToCsv(thesisText);
+  let customWeights = {};
+  try {
+    customWeights = await thesisToCustomWeights(thesisText);
+  } catch (weightErr) {
+    console.warn('Upload scoring (background) custom weights skipped:', weightErr?.message || weightErr);
+    customWeights = {};
+  }
   const companiesForScoring = csvTargets.map((t) => ({
     name: t.name,
     industry: t.industry,
@@ -149,7 +156,7 @@ async function runThesisScoringInBackground(userId, uploadId, processingResults,
     // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
     ebitda: resolveCompanyEbitda(t, t.scrapedData || {}),
   }));
-  const scores = await runScoring(thesisCsv, companiesForScoring);
+  const scores = await runScoring(thesisCsv, companiesForScoring, { customWeights });
   const scoresByNorm = Object.fromEntries(
     Object.entries(scores).map(([k, v]) => [normalizeName(k), v])
   );
@@ -292,6 +299,13 @@ export async function updateUpload(req, res, next) {
               const thesisText = dashboard?.thesis?.trim();
               if (thesisText && csvTargets.length > 0) {
                 const thesisCsv = await thesisToCsv(thesisText);
+                let customWeights = {};
+                try {
+                  customWeights = await thesisToCustomWeights(thesisText);
+                } catch (weightErr) {
+                  console.warn('Upload scoring custom weights skipped:', weightErr?.message || weightErr);
+                  customWeights = {};
+                }
                 const companiesForScoring = csvTargets.map((t) => ({
                   name: t.name,
                   industry: t.industry,
@@ -303,7 +317,7 @@ export async function updateUpload(req, res, next) {
                   // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
                   ebitda: resolveCompanyEbitda(t, t.scrapedData || {}),
                 }));
-                const scores = await runScoring(thesisCsv, companiesForScoring);
+                const scores = await runScoring(thesisCsv, companiesForScoring, { customWeights });
                 const scoresByNorm = Object.fromEntries(
                   Object.entries(scores).map(([k, v]) => [normalizeName(k), v])
                 );
