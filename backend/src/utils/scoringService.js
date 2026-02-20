@@ -124,14 +124,17 @@ export async function ensureScoringDependencies() {
  * Automatically sets up venv and installs dependencies if needed.
  * @param {string} thesisCsv - CSV string (header + one thesis row)
  * @param {Array<Object>} companies - Array of company objects with name, industry, description, etc.
+ * @param {Object} [options]
+ * @param {Object} [options.customWeights] - Optional thesis-derived base weights by scoring group
  * @returns {Promise<Object>} { scores: { "CompanyName": 85, ... } }
  */
-export async function runScoring(thesisCsv, companies) {
+export async function runScoring(thesisCsv, companies, options = {}) {
   // Ensure dependencies are installed before running
   await ensureScoringDependencies();
 
   const input = JSON.stringify({
     thesis_csv: thesisCsv,
+    custom_weights: options.customWeights || {},
     companies: companies.map((c) => ({
       name: c.name || c.company || c.company_name,
       company: c.company || c.name,
