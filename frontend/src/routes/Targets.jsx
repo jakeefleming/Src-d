@@ -4,6 +4,7 @@ import Button from '../components/Button';
 import { useTargetStore } from '../stores/targetStore';
 import { Link } from 'react-router-dom';
 import { apiGetEbitdaPerEmployee } from '../lib/estimates.js';
+import { getScoreColor } from '../utils/getScoreColor.js';
 
 function ebitdaCacheKey(industry, description) {
   const ind = (industry || '').trim().toLowerCase().slice(0, 100);
@@ -75,7 +76,7 @@ function Carousel({ items }) {
           <span className="text-gray-400">•</span>
           <span className="text-sm text-gray-600">{current.location || 'N/A'}</span>
         </div>
-        <span className="inline-flex items-center justify-center min-w-[4rem] bg-emerald-50 text-emerald-800 border-2 border-emerald-400 text-base font-bold px-4 py-2 rounded-lg mb-4">
+        <span className={`inline-flex items-center justify-center min-w-[4rem] border-2 text-base font-bold px-4 py-2 rounded-lg mb-4 ${getScoreColor(getScore(current))}`}>
           Fit: {getScore(current)}%
         </span>
         {current.description && (
@@ -106,9 +107,8 @@ function Carousel({ items }) {
 
 function ScoreBadge({ score }) {
   const val = Math.round(Math.max(0, Math.min(100, score ?? 0)));
-  const color = val >= 90 ? 'bg-emerald-50 text-emerald-800 border-emerald-400' : val >= 70 ? 'bg-amber-50 text-amber-800 border-amber-400' : 'bg-slate-100 text-slate-700 border-slate-300';
   return (
-    <span className={`inline-flex items-center gap-1 min-w-[4rem] justify-center ${color} text-sm font-bold px-3 py-1.5 rounded-lg border-2`}>
+    <span className={`inline-flex items-center gap-1 min-w-[4rem] justify-center text-sm font-bold px-3 py-1.5 rounded-lg border-2 ${getScoreColor(score)}`}>
       Fit: {val}%
     </span>
   );
@@ -338,23 +338,21 @@ function Targets() {
                     {(() => {
                       const headcount = company.headcount || company.scrapedData?.headcount || company.scrapedData?.employees || company.scrapedData?.estimated_num_employees;
                       const headcountNum = typeof headcount === 'number' ? headcount : (typeof headcount === 'string' && headcount.trim() ? parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
-                      if (headcountNum && headcountNum > 0) {
-                        const key = ebitdaCacheKey(company.industry || company.scrapedData?.industry || company.scrapedData?.sector, company.description || company.scrapedData?.description || company.scrapedData?.summary);
-                        const perEmp = ebitdaMap[key] ?? ebitdaPerEmployee;
-                        const ebitda = headcountNum * perEmp;
-                        return (
-                          <>
-                            <p className="text-gray-600">
-                              <span className="font-medium">Employees:</span> {headcountNum.toLocaleString()}
-                            </p>
-                            <p className="text-gray-900 font-semibold">
-                              <span className="font-medium">Est. EBITDA:</span> ${(ebitda / 1000000).toFixed(1)}M
-                              {ebitdaMap[key] != null && <span className="text-xs font-normal text-gray-500 ml-1">(AI-est.)</span>}
-                            </p>
-                          </>
-                        );
-                      }
-                      return null;
+                      const key = ebitdaCacheKey(company.industry || company.scrapedData?.industry || company.scrapedData?.sector, company.description || company.scrapedData?.description || company.scrapedData?.summary);
+                      const perEmp = ebitdaMap[key] ?? ebitdaPerEmployee;
+                      const employeesDisplay = headcountNum != null && headcountNum > 0 ? headcountNum.toLocaleString() : 'NA';
+                      const ebitdaDisplay = headcountNum != null && headcountNum > 0 ? `$${(headcountNum * perEmp / 1000000).toFixed(1)}M` : 'NA';
+                      return (
+                        <>
+                          <p className="text-gray-600">
+                            <span className="font-medium">Employees:</span> {employeesDisplay}
+                          </p>
+                          <p className="text-gray-900 font-semibold">
+                            <span className="font-medium">Est. EBITDA:</span> {ebitdaDisplay}
+                            {headcountNum != null && headcountNum > 0 && ebitdaMap[key] != null && <span className="text-xs font-normal text-gray-500 ml-1">(AI-est.)</span>}
+                          </p>
+                        </>
+                      );
                     })()}
                   </div>
                   <div className="mt-3 flex items-center justify-between">
