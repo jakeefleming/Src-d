@@ -15,6 +15,7 @@ Output (stdout): JSON with key "scores": { "CompanyName": 85, ... } (0-100 scale
 
 import sys
 import json
+import re
 import pandas as pd
 import numpy as np
 from scipy import sparse as sp
@@ -516,6 +517,145 @@ def _vector_has_signal(vec):
     return np.any(np.abs(arr) > 1e-12)
 
 
+def _extract_number_from_string(s):
+    """
+    Extract a single numeric value from a string, handling $M/$B/$K and commas.
+    Returns float or np.nan. Used so '50M', '1.5B', '1,500' all parse correctly.
+    """
+    try:
+        if pd.isna(s) or s is None:
+            return np.nan
+    except (TypeError, ValueError):
+        pass
+    if isinstance(s, (int, float)) and np.isfinite(s):
+        return float(s)
+    if isinstance(s, (np.integer, np.floating)) and np.isfinite(s):
+        return float(s)
+    s = str(s).strip().replace(",", "").strip()
+    if not s:
+        return np.nan
+    s_upper = s.upper().replace("$", "").strip()
+    # Suffixes for $M (millions): K=0.001, M=1, B=1000
+    mult = 1.0
+    for suffix, m in [("B", 1000.0), ("BN", 1000.0), ("BILLION", 1000.0), ("M", 1.0), ("MN", 1.0), ("MILLION", 1.0), ("K", 0.001), ("THOUSAND", 0.001)]:
+        if s_upper.endswith(suffix) and len(s_upper) > len(suffix):
+            try:
+                num = float(s_upper[:-len(suffix)].strip())
+                return num * m
+            except ValueError:
+                break
+    # Plain number
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    # First number in string (e.g. "Revenue 50M" -> 50, then we'd need M again - keep simple)
+    m = re.search(r"[-+]?\d+(?:\.\d+)?", s)
+    if m:
+        try:
+            return float(m.group(0))
+        except ValueError:
+            pass
+    return np.nan
+
+
+def _parse_range_to_bounds(s):
+    """Parse a range string like '5-25', '5 – 25', or '15' to (lo, hi). Returns (nan, nan) if empty/invalid."""
+    s = _safe_str(s)
+    if not s:
+        return (np.nan, np.nan)
+    s = s.replace(",", "")
+    # Normalize dash-like characters (en-dash U+2013, em-dash) to hyphen for range splitting
+    for dash in ("\u2013", "\u2014", "\u2212"):
+        s = s.replace(dash, "-")
+    if "-" in s and not s.strip().startswith("-"):
+        parts = s.split("-", 1)
+        lo = _extract_number_from_string(parts[0].strip())
+        hi = _extract_number_from_string(parts[1].strip())
+        if np.isfinite(lo) and np.isfinite(hi):
+            return (lo, hi)
+    val = _extract_number_from_string(s)
+    if np.isfinite(val):
+        return (val, val)
+    return (np.nan, np.nan)
+
+
+def _parse_single_numeric(s):
+    """Parse a cell to a single number: midpoint for range, value for single. Returns np.nan if empty/invalid."""
+    lo, hi = _parse_range_to_bounds(s)
+    if np.isnan(lo) and np.isnan(hi):
+        return np.nan
+    if np.isnan(lo):
+        return hi
+    if np.isnan(hi):
+        return lo
+    return (lo + hi) / 2.0
+
+
+def _resolve_ebitda_column(combined):
+    """Return the actual EBITDA column name in combined, or None. Prefer canonical 'EBITDA ($M)'."""
+    if combined is None or combined.shape[0] == 0:
+        return None
+    if "EBITDA ($M)" in combined.columns:
+        return "EBITDA ($M)"
+    for c in combined.columns:
+        if c and "ebitda" in str(c).lower():
+            return c
+    return None
+
+
+def _get_ebitda_out_of_range_mask(combined, ebitda_col):
+    """
+    Return a boolean array of length (n_companies): True where company has EBITDA outside thesis range.
+    Returns None if thesis has no valid EBITDA range.
+    Only companies with *parseable* EBITDA that is outside [t_lo, t_hi] get the heavy penalty.
+    Missing/empty EBITDA is NOT marked out-of-range (so they don't get 0%); unparseable content is.
+    """
+    if not ebitda_col or ebitda_col not in combined.columns or combined.shape[0] < 2:
+        return None
+    thesis_val = combined[ebitda_col].iloc[0]
+    t_lo, t_hi = _parse_range_to_bounds(thesis_val)
+    if np.isnan(t_lo) or np.isnan(t_hi):
+        return None
+    n = len(combined) - 1
+    out_of_range = np.zeros(n, dtype=bool)
+    for i in range(1, len(combined)):
+        raw = combined[ebitda_col].iloc[i]
+        company_val = _parse_single_numeric(raw)
+        if np.isfinite(company_val):
+            if company_val < t_lo or company_val > t_hi:
+                out_of_range[i - 1] = True
+        elif _has_content(raw):
+            # Has content but failed to parse → treat as out of range
+            out_of_range[i - 1] = True
+        # else: missing/empty → leave False so company is not pushed to 0%
+    return out_of_range
+
+
+def _numeric_similarity_with_ebitda_range_penalty(combined, ebitda_col, fallback_similarities):
+    """
+    When thesis has an EBITDA range, penalize companies with EBITDA outside range or unparseable.
+    Missing/empty EBITDA keeps fallback (no extra penalty) so we don't create too many 0% scores.
+    """
+    OUT_OF_RANGE_PENALTY = 0.2
+    if not ebitda_col or ebitda_col not in combined.columns or combined.shape[0] < 2:
+        return fallback_similarities
+    thesis_val = combined[ebitda_col].iloc[0]
+    t_lo, t_hi = _parse_range_to_bounds(thesis_val)
+    if np.isnan(t_lo) or np.isnan(t_hi):
+        return fallback_similarities
+    result = np.array(fallback_similarities, dtype=float, copy=True)
+    for i in range(1, len(combined)):
+        company_val = _parse_single_numeric(combined[ebitda_col].iloc[i])
+        if np.isfinite(company_val):
+            if company_val < t_lo or company_val > t_hi:
+                result[i - 1] = OUT_OF_RANGE_PENALTY
+        elif _has_content(combined[ebitda_col].iloc[i]):
+            result[i - 1] = OUT_OF_RANGE_PENALTY  # unparseable content
+        # else: missing → keep fallback
+    return result
+
+
 def _numeric_similarity_from_distance(mat):
     """
     Stable numeric similarity using distance-to-thesis instead of cosine.
@@ -795,6 +935,27 @@ def main():
     total_used_weight = 0.0
     used_weights = {}
 
+    # Mask for companies with EBITDA outside thesis range (used for strong global penalty)
+    ebitda_col = _resolve_ebitda_column(combined)
+    ebitda_out_of_range_mask = _get_ebitda_out_of_range_mask(combined, ebitda_col) if ebitda_col else None
+    if ebitda_out_of_range_mask is not None and ebitda_col:
+        t_lo, t_hi = _parse_range_to_bounds(combined[ebitda_col].iloc[0])
+        if np.isfinite(t_lo) and np.isfinite(t_hi):
+            print(f"[scoring] Thesis EBITDA range: [{t_lo}, {t_hi}] ($M) (column={repr(ebitda_col)})", file=sys.stderr)
+        # Log every company's parsed EBITDA and in/out of range so we can verify
+        for j, name in enumerate(company_names):
+            raw_cell = combined[ebitda_col].iloc[1 + j]
+            company_val = _parse_single_numeric(raw_cell)
+            in_r = "IN" if not ebitda_out_of_range_mask[j] else "OUT"
+            if np.isfinite(company_val):
+                print(f"[scoring] EBITDA check: {name} parsed={company_val} ({in_r} range) raw={repr(raw_cell)}", file=sys.stderr)
+            elif _has_content(raw_cell):
+                print(f"[scoring] EBITDA check: {name} FAILED_TO_PARSE ({in_r}) raw={repr(raw_cell)}", file=sys.stderr)
+            else:
+                print(f"[scoring] EBITDA check: {name} MISSING ({in_r})", file=sys.stderr)
+        if np.any(ebitda_out_of_range_mask):
+            print(f"[scoring] EBITDA out-of-range (will apply penalty): {[n for n, out in zip(company_names, ebitda_out_of_range_mask) if out]}", file=sys.stderr)
+
     print(f"\n{'='*60}", file=sys.stderr)
     print("SIMILARITY SCORES BY CATEGORY", file=sys.stderr)
     print(f"{'='*60}\n", file=sys.stderr)
@@ -815,7 +976,11 @@ def main():
 
         # Compute similarity: each company vs thesis
         if group_name == "num":
-            similarities = _numeric_similarity_from_distance(mat)
+            base_similarities = _numeric_similarity_from_distance(mat)
+            ebitda_col = "EBITDA ($M)"
+            similarities = _numeric_similarity_with_ebitda_range_penalty(
+                combined, ebitda_col, base_similarities
+            )
         else:
             similarities = cosine_similarity(company_vecs, thesis_vec).ravel()
 
@@ -844,6 +1009,12 @@ def main():
     if total_used_weight > 0:
         weighted_similarities /= total_used_weight
     print(f"[scoring] Used weights after skip/availability: {used_weights}", file=sys.stderr)
+
+    # Strong global penalty when EBITDA is outside thesis range (so score drops regardless of other factors)
+    if ebitda_out_of_range_mask is not None and np.any(ebitda_out_of_range_mask):
+        OUT_OF_RANGE_GLOBAL_FACTOR = 0.3  # Multiply combined score by 0.3 so out-of-range companies get low scores
+        weighted_similarities[ebitda_out_of_range_mask] *= OUT_OF_RANGE_GLOBAL_FACTOR
+        print(f"[scoring] Applied EBITDA out-of-range penalty (factor={OUT_OF_RANGE_GLOBAL_FACTOR})", file=sys.stderr)
     
     # Log combined scores
     print(f"{'='*60}", file=sys.stderr)
@@ -857,22 +1028,48 @@ def main():
     if len(weighted_similarities) > 0:
         print(f"\n  Range: {weighted_similarities.min():.4f} - {weighted_similarities.max():.4f}", file=sys.stderr)
 
-    # Scale to 0-100
-    # Use gamma compression to spread out the middle
-    gamma = 0.6
-    denom = weighted_similarities.max() - weighted_similarities.min()
-    
+    # Scale to 0-100: spread scores but avoid forcing the worst to 0% (they may still have e.g. correct location).
+    # Map in-range raw scores to [15, 95] so the lowest in-range gets 15%, not 0%. 100% only for near-perfect.
+    raw_clipped = np.clip(weighted_similarities, 0.0, 1.0)
+    in_range = np.ones(n_companies, dtype=bool)
+    if ebitda_out_of_range_mask is not None and np.any(ebitda_out_of_range_mask):
+        in_range = ~ebitda_out_of_range_mask
+    scores_for_scale = raw_clipped[in_range] if np.any(in_range) else raw_clipped
+    scale_min = np.min(scores_for_scale)
+    scale_max = np.max(scores_for_scale)
+    denom = scale_max - scale_min
+    SCORE_FLOOR = 15.0   # worst in-range company gets 15%, not 0%
+    SCORE_CEILING = 95.0  # best gets 95% unless near-perfect
     if denom > 1e-9:
-        # Normalize to 0-1
-        normalized = (weighted_similarities - weighted_similarities.min()) / denom
-        # Apply gamma
-        boosted = np.power(normalized, gamma)
-        # Scale to 0-100
-        final_scores = 100 * boosted
+        normalized = (raw_clipped - scale_min) / denom
+        normalized = np.clip(normalized, 0.0, 1.0)  # out-of-range can be < 0
+        final_scores = SCORE_FLOOR + (SCORE_CEILING - SCORE_FLOOR) * normalized
     else:
-        # No variance - use absolute similarity
-        final_scores = 100 * np.clip(weighted_similarities, 0, 1)
-    
+        final_scores = SCORE_FLOOR + (SCORE_CEILING - SCORE_FLOOR) * raw_clipped
+    # Grant 100 only for near-perfect raw similarity
+    near_perfect = raw_clipped >= 0.98
+    final_scores[near_perfect] = 100.0
+
+    # EBITDA out-of-range or unparseable: cap so they cannot score above 50.
+    # Apply mask-based cap, then do a final pass so no out-of-range company is missed (e.g. parsing/column edge cases).
+    EBITDA_CAP = 50.0
+    if ebitda_out_of_range_mask is not None and np.any(ebitda_out_of_range_mask):
+        final_scores[ebitda_out_of_range_mask] = np.minimum(
+            final_scores[ebitda_out_of_range_mask], EBITDA_CAP
+        )
+    # Safety pass: re-check every company against thesis range and cap at 50 if outside/unparseable
+    if ebitda_col and ebitda_col in combined.columns and combined.shape[0] > 1:
+        thesis_val = combined[ebitda_col].iloc[0]
+        t_lo, t_hi = _parse_range_to_bounds(thesis_val)
+        if np.isfinite(t_lo) and np.isfinite(t_hi):
+            for j in range(n_companies):
+                raw = combined[ebitda_col].iloc[1 + j]
+                company_val = _parse_single_numeric(raw)
+                if np.isfinite(company_val):
+                    if company_val < t_lo or company_val > t_hi:
+                        final_scores[j] = min(final_scores[j], EBITDA_CAP)
+                elif _has_content(raw):
+                    final_scores[j] = min(final_scores[j], EBITDA_CAP)
     final_scores = np.clip(final_scores, 0, 100)
 
     # Log final scores
