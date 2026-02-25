@@ -204,7 +204,7 @@ function Upload() {
         <div className="upload-container">
           <h1 className="upload-title">Upload CSV</h1>
           <p className="upload-subtitle">
-            Select a CSV file to create a new upload
+            Upload a CSV to pull company details and compare them to your investment thesis.
           </p>
 
           <form onSubmit={handleSubmit} className="upload-form">
@@ -277,7 +277,7 @@ function Upload() {
                 type="submit"
                 disabled={!file || submitting}
               >
-                {submitting ? 'Creating...' : 'Create Upload'}
+                {submitting ? 'Creating...' : 'Get Results'}
               </Button>
             </div>
           </form>
