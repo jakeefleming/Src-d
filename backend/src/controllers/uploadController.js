@@ -459,11 +459,216 @@ export async function downloadUpload(req, res, next) {
     const { userId, id } = req.params;
     const upload = await Upload.findOne({ _id: id, user: userId });
     if (!upload) return res.status(404).json({ message: 'Upload not found' });
-    const content = upload.fileContent || '';
-    const fileName = upload.originalFileName || `${upload.name || 'upload'}.csv`;
-    res.setHeader('Content-Type', upload.contentType || 'text/csv');
+
+    // Prefer exporting analyzed results for this upload (targets or processingResults).
+    const targets = await Target.find({ userId, uploadId: id }).lean();
+
+    function csvEscape(value) {
+      if (value == null) return '';
+      const s = String(value);
+      if (!/[",\n]/.test(s)) return s;
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function extractContacts(scrapedData) {
+      if (!scrapedData) return [];
+      let raw = scrapedData.Apollo_Contacts;
+      if (!raw) return [];
+      let arr = [];
+      try {
+        if (typeof raw === 'string') {
+          arr = JSON.parse(raw);
+        } else if (Array.isArray(raw)) {
+          arr = raw;
+        }
+      } catch {
+        return [];
+      }
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter((c) => c && typeof c === 'object')
+        .map((c) => {
+          const first = (c.first_name || '').trim();
+          const last = (c.last_name || '').trim();
+          const name = [first, last].filter(Boolean).join(' ').trim() || first || last || '';
+          return {
+            name,
+            title: (c.title || '').trim(),
+            email: (c.email || '').trim(),
+          };
+        })
+        .filter((c) => c.name || c.title || c.email);
+    }
+
+    const rows = [];
+    let maxContacts = 0;
+
+    // Helper to push a row and track max contact count
+    function addRow({ companyName, geography, industry, score, ebitdaEstimate, description, contacts }) {
+      if (contacts && contacts.length > maxContacts) {
+        maxContacts = contacts.length;
+      }
+      rows.push({
+        companyName,
+        geography,
+        industry,
+        score,
+        ebitdaEstimate,
+        description,
+        contacts: contacts || [],
+      });
+    }
+
+    // First choice: use Targets (normalized data including scrapedData)
+    if (Array.isArray(targets) && targets.length > 0) {
+      for (const t of targets) {
+        const scraped = t.scrapedData || {};
+        const companyName =
+          firstNonEmpty(
+            t.name,
+            scraped.company,
+            scraped.company_name,
+            scraped.name
+          ) || 'Unknown Company';
+
+        const geography = firstNonEmpty(
+          t.location,
+          scraped.location,
+          scraped.city,
+          resolveCompanyCountry(t, scraped)
+        );
+
+        const industry = firstNonEmpty(
+          t.industry,
+          scraped.industry,
+          scraped.sector,
+          'Uncategorized'
+        );
+
+        const scoreRaw = t.score ?? scraped.score ?? scraped.fit_score;
+        const scoreNum =
+          typeof scoreRaw === 'number'
+            ? Math.round(Math.max(0, Math.min(100, scoreRaw)))
+            : Number.isFinite(Number(scoreRaw))
+            ? Math.round(Math.max(0, Math.min(100, Number(scoreRaw))))
+            : '';
+
+        const ebitdaEstimate = resolveCompanyEbitda(t, scraped);
+
+        const description = firstNonEmpty(
+          t.description,
+          scraped.description,
+          scraped.summary,
+          scraped.products
+        );
+
+        const contacts = extractContacts(scraped);
+
+        addRow({ companyName, geography, industry, score: scoreNum, ebitdaEstimate, description, contacts });
+      }
+    }
+
+    // Second choice: if no targets but we have processingResults, build rows from raw results.
+    if (rows.length === 0 && Array.isArray(upload.processingResults) && upload.processingResults.length > 0) {
+      for (const r of upload.processingResults) {
+        const scraped = r || {};
+        const companyName =
+          firstNonEmpty(
+            scraped.company,
+            scraped.name,
+            scraped.company_name
+          ) || 'Unknown Company';
+
+        const geography = firstNonEmpty(
+          scraped.location,
+          scraped.city,
+          resolveCompanyCountry({}, scraped)
+        );
+
+        const industry = firstNonEmpty(
+          scraped.industry,
+          scraped.sector,
+          'Uncategorized'
+        );
+
+        const scoreRaw = scraped.score ?? scraped.fit_score;
+        const scoreNum =
+          typeof scoreRaw === 'number'
+            ? Math.round(Math.max(0, Math.min(100, scoreRaw)))
+            : Number.isFinite(Number(scoreRaw))
+            ? Math.round(Math.max(0, Math.min(100, Number(scoreRaw))))
+            : '';
+
+        const ebitdaEstimate = resolveCompanyEbitda({}, scraped);
+
+        const description = firstNonEmpty(
+          scraped.description,
+          scraped.summary,
+          scraped.products
+        );
+
+        const contacts = extractContacts(scraped);
+
+        addRow({ companyName, geography, industry, score: scoreNum, ebitdaEstimate, description, contacts });
+      }
+    }
+
+    // If we still have no rows (no targets and no processingResults), fall back to original file content.
+    if (rows.length === 0) {
+      const content = upload.fileContent || '';
+      const fileName = upload.originalFileName || `${upload.name || 'upload'}.csv`;
+      res.setHeader('Content-Type', upload.contentType || 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.send(content);
+    }
+
+    const baseHeaders = [
+      'company_name',
+      'geography',
+      'industry',
+      'fit_score',
+      'ebitda_estimate',
+      'company_description',
+    ];
+
+    const contactHeaders = [];
+    for (let i = 1; i <= maxContacts; i++) {
+      contactHeaders.push(`contact${i}_name`, `contact${i}_title`, `contact${i}_email`);
+    }
+
+    const headerLine = [...baseHeaders, ...contactHeaders].map(csvEscape).join(',');
+
+    const csvLines = [headerLine];
+    for (const row of rows) {
+      const cols = [
+        row.companyName,
+        row.geography,
+        row.industry,
+        row.score,
+        row.ebitdaEstimate,
+        row.description,
+      ];
+      for (let i = 0; i < maxContacts; i++) {
+        const c = row.contacts[i];
+        if (c) {
+          cols.push(c.name || '', c.title || '', c.email || '');
+        } else {
+          cols.push('', '', '');
+        }
+      }
+      csvLines.push(cols.map(csvEscape).join(','));
+    }
+
+    const csvContent = csvLines.join('\n');
+    const baseOriginalName = upload.originalFileName || `${upload.name || 'upload'}.csv`;
+    const dotIndex = baseOriginalName.lastIndexOf('.');
+    const fileName =
+      dotIndex > 0
+        ? `${baseOriginalName.slice(0, dotIndex)}_results${baseOriginalName.slice(dotIndex)}`
+        : `${baseOriginalName}_results.csv`;
+    res.setHeader('Content-Type', 'text/csv;charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    return res.send(content);
+    return res.send(csvContent);
   } catch (err) {
     next(err);
   }
