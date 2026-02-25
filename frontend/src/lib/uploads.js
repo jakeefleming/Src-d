@@ -16,8 +16,9 @@ export async function apiDeleteUpload(userId, id) {
   return httpDelete(`/api/users/${userId}/uploads/${id}`);
 }
 
-export async function apiProcessCSV(csvContent, options = {}) {
-  return httpPost('/api/process-csv', { csvContent, options });
+// Start CSV processing for an existing upload on the backend.
+// This returns quickly (202) while the heavy work runs in the background.
+export async function apiStartUploadProcessing(userId, id, options = {}) {
+  return httpPost(`/api/users/${userId}/uploads/${id}/process`, { options });
 }
-
 
