@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import Header from '../components/Header';
 import Button from '../components/Button';
 import { useUserStore } from '../stores/userStore';
-import { apiCreateUpload, apiProcessCSV, apiUpdateUpload } from '../lib/uploads.js';
+import { apiCreateUpload, apiStartUploadProcessing } from '../lib/uploads.js';
 import { setUploadFileContent } from '../lib/storage';
 import './Upload.css';
 
@@ -14,10 +14,6 @@ function Upload() {
   const [fileName, setFileName] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [processing, setProcessing] = useState(false);
-  const [processingResults, setProcessingResults] = useState(null);
-  const [progress, setProgress] = useState(0);
-  const [currentStage, setCurrentStage] = useState('');
 
   const handleFileChange = (e) => {
     const selectedFile = e.target.files?.[0];
@@ -59,7 +55,7 @@ function Upload() {
     }
 
     setSubmitting(true);
-
+    
     try {
       // Generate a friendly name from the filename
       const friendlyName = file.name.replace('.csv', '').replace(/_/g, ' ');
@@ -78,6 +74,8 @@ function Upload() {
         contentType: file.type || 'text/csv',
         size: file.size || text.length,
       });
+
+      // Cache CSV locally for download fallback
       try {
         const id = created?._id || created?.id;
         if (id) setUploadFileContent(id, text);
@@ -85,110 +83,29 @@ function Upload() {
         // Ignore error
       }
 
-      // Process CSV with Python script
-      setProcessing(true);
-      setProgress(0);
-      setCurrentStage('Initializing...');
-      
-      let progressInterval = null;
-      
-      // Simulate progress updates
-      progressInterval = setInterval(() => {
-        setProgress((prev) => {
-          if (prev >= 90) return prev; // Don't go to 100% until done
-          const newProgress = prev + Math.random() * 5; // Increment by 0-5%
-          
-          // Update stage based on progress
-          if (newProgress < 20) {
-            setCurrentStage('Uploading and parsing CSV...');
-          } else if (newProgress < 40) {
-            setCurrentStage('Starting web crawling...');
-          } else if (newProgress < 60) {
-            setCurrentStage('Crawling company websites...');
-          } else if (newProgress < 80) {
-            setCurrentStage('Analyzing with AI...');
-          } else {
-            setCurrentStage('Finalizing results...');
-          }
-          
-          return newProgress;
-        });
-      }, 500);
-      
-      try {
-        const processResult = await apiProcessCSV(text, {
-          limit: 250,
-          renderJs: true,
-          maxPages: 5,
-          maxDepth: 1,
-          delay: 0.01,
-          llmMaxTokens: 800,  // Reduced from 1200 for faster LLM responses
-          llmContextChars: 12000,  // Reduced from 20000 for faster processing
-        });
-        
-        if (progressInterval) {
-          clearInterval(progressInterval);
-          progressInterval = null;
+      // Trigger backend background processing (crawling + LLM + scoring).
+      // This call returns quickly; heavy work continues on the server even if
+      // the user closes the tab or navigates away.
+      const uploadId = created?._id || created?.id;
+      if (uploadId) {
+        try {
+          await apiStartUploadProcessing(ensured._id, uploadId, {
+            limit: 250,
+            renderJs: true,
+            maxPages: 5,
+            maxDepth: 1,
+            delay: 0.01,
+            llmMaxTokens: 800,  // Reduced from 1200 for faster LLM responses
+            llmContextChars: 12000,  // Reduced from 20000 for faster processing
+          });
+        } catch (processError) {
+          console.error('Failed to start background processing:', processError);
+          // We still keep the upload; user can retry processing later if needed.
         }
-        setProgress(100);
-        setCurrentStage('Complete!');
-        
-        setProcessingResults(processResult);
-        console.log('Processing complete:', processResult);
-        
-        // Save processing results to the upload
-        const uploadId = created?._id || created?.id;
-        if (uploadId) {
-          try {
-            await apiUpdateUpload(ensured._id, uploadId, {
-              processingResults: processResult.results,
-              status: 'done',
-            });
-          } catch (updateError) {
-            console.error('Failed to save processing results:', updateError);
-          }
-        }
-        
-        // Success - navigate back to uploads page after a short delay
-        setTimeout(() => {
-          navigate('/uploads');
-        }, 2000);
-      } catch (processError) {
-        if (progressInterval) {
-          clearInterval(progressInterval);
-          progressInterval = null;
-        }
-        console.error('CSV processing error:', processError);
-        
-        // Update upload status to indicate processing failed
-        const uploadId = created?._id || created?.id;
-        if (uploadId) {
-          try {
-            await apiUpdateUpload(ensured._id, uploadId, {
-              status: 'uploaded', // Keep as uploaded since processing failed
-            });
-          } catch (updateError) {
-            console.error('Failed to update upload status:', updateError);
-          }
-        }
-        
-        // Show user-friendly error message
-        let errorMessage = 'Upload created but processing failed. ';
-        if (processError.message?.includes('externally-managed-environment')) {
-          errorMessage += 'Python dependencies installation failed. Please install dependencies manually or contact support.';
-        } else {
-          errorMessage += processError.message || 'Unknown error occurred.';
-        }
-        
-        setError(errorMessage);
-        setProcessing(false);
-        setProgress(0);
-        setCurrentStage('');
-        // Still navigate to uploads page even if processing fails
-        setTimeout(() => {
-          navigate('/uploads');
-        }, 3000); // Give user time to read the error
       }
+
+      // Navigate back to uploads list; status will update as backend finishes.
+      navigate('/uploads');
     } catch (error) {
       setError('Failed to create upload. Please try again.');
       console.error('Upload error:', error);
@@ -240,28 +157,13 @@ function Upload() {
               {error && (
                 <div className="upload-error">{error}</div>
               )}
-              {processing && (
-                <div className="upload-processing">
-                  <div className="upload-progress-container">
-                    <div className="upload-progress-header">
-                      <p className="upload-progress-title">{currentStage || 'Processing...'}</p>
-                      <span className="upload-progress-percent">{Math.round(progress)}%</span>
-                    </div>
-                    <div className="upload-progress-bar-container">
-                      <div 
-                        className="upload-progress-bar"
-                        style={{ width: `${Math.min(progress, 100)}%` }}
-                      />
-                    </div>
-                    <p className="upload-processing-note">This may take a few minutes. Please don't close this page.</p>
-                  </div>
-                </div>
-              )}
+              {/* Processing now happens entirely on the backend; results will appear on the Uploads page */}
+              {/*
               {processingResults && (
                 <div className="upload-success">
                   <p>✅ Processing complete! Found {processingResults.count} companies.</p>
                 </div>
-              )}
+              )} */}
             </div>
 
             <div className="upload-actions">
