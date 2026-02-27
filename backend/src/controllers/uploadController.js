@@ -5,6 +5,7 @@ import Dashboard from '../models/Dashboard.js';
 import { parseCSV, companyToTarget, inferIndustryFromText } from '../utils/csvParser.js';
 import { thesisToCsv, thesisToCustomWeights } from '../utils/thesisToCsvService.js';
 import { runScoring } from '../utils/scoringService.js';
+import { processCSVWithPython } from '../utils/pythonService.js';
 
 const DEFAULT_EBITDA_PER_EMPLOYEE = Number(process.env.EBITDA_PER_EMPLOYEE || 200000);
 
@@ -126,6 +127,219 @@ function resolveCompanyCountry(target, scraped = {}) {
   if (!explicit.includes(',')) return explicit;
   const parts = explicit.split(',').map((p) => p.trim()).filter(Boolean);
   return parts[parts.length - 1] || explicit;
+}
+
+/**
+ * Heavy pipeline used when an upload transitions to "done":
+ * - Parse CSV
+ * - Create/merge Targets
+ * - Run thesis scoring
+ * - Persist Upload + Targets
+ *
+ * This is factored out so we can reuse it from both the normal updateUpload
+ * controller (when the client sends processingResults) and from a backend
+ * background job that runs Python processing on the stored fileContent.
+ */
+async function createTargetsFromCsvAndProcessingResults(userId, id, upload, updates) {
+  // Step 1: Parse CSV to get ALL companies
+  const csvContent = upload.fileContent || '';
+  const allCompanies = parseCSV(csvContent);
+
+  if (allCompanies.length === 0) {
+    console.log(`No companies found in CSV for upload ${id}`);
+    // Still persist basic upload updates so status/processingResults are saved
+    const updatedNoCompanies = await Upload.findOneAndUpdate(
+      { _id: id, user: userId },
+      updates,
+      { new: true, runValidators: true }
+    );
+    return updatedNoCompanies;
+  }
+
+  // Step 2: Create targets for ALL companies from CSV (filter out invalid names)
+  const csvTargets = allCompanies
+    .filter((company) => {
+      const name = (company.name || '').trim();
+      return name && name.toLowerCase() !== 'unknown company' && name.length > 0;
+    })
+    .map((company) => {
+      return companyToTarget(company, userId, id);
+    });
+
+  // Step 3: If we have processing results, merge scraped data into matching targets
+  const processingResults = Array.isArray(updates.processingResults)
+    ? updates.processingResults
+    : Array.isArray(upload.processingResults)
+      ? upload.processingResults
+      : [];
+
+  if (processingResults.length > 0) {
+    // Create a map of scraped data by normalized company name (filter out "Unknown Company")
+    const scrapedMap = new Map();
+    processingResults.forEach((result) => {
+      // Python script may return 'company', 'name', or 'company_name'
+      const name = result.company || result.name || result.company_name;
+      if (name && name.trim().toLowerCase() !== 'unknown company') {
+        scrapedMap.set(normalizeName(name), result);
+      }
+    });
+
+    // Merge scraped data into CSV targets
+    let matchedCount = 0;
+    csvTargets.forEach((target) => {
+      const normalizedName = normalizeName(target.name);
+      const scraped = scrapedMap.get(normalizedName);
+
+      if (scraped) {
+        matchedCount++;
+        // Merge scraped data - prefer scraped values but keep CSV values as fallback
+        // For industry: try scraped data first, then infer from description/products if missing
+        let industry = scraped.industry || scraped.sector || target.industry;
+        if (!industry) {
+          // Infer from description, products, or summary
+          const textToAnalyze =
+            scraped.description || scraped.summary || scraped.products || target.description || '';
+          industry = inferIndustryFromText(textToAnalyze);
+        }
+        target.industry = industry || target.industry || 'Uncategorized';
+
+        target.location = scraped.location || scraped.city || target.location;
+        target.headcount = scraped.headcount || scraped.employees || target.headcount;
+        target.score = scraped.score || scraped.fit_score || target.score;
+        target.description = scraped.description || scraped.summary || target.description;
+        target.website = scraped.website || scraped.url || target.website || '';
+        target.revenue = scraped.revenue || scraped.revenue_range || target.revenue || '';
+        target.ebitda = resolveCompanyEbitda(target, scraped);
+        target.scrapedData = scraped; // Store full scraped data object
+      } else {
+        // Even if no scraped data matched, try to infer industry from target's description
+        if (!target.industry || target.industry === 'Uncategorized') {
+          const inferred = inferIndustryFromText(target.description || '');
+          if (inferred) {
+            target.industry = inferred;
+          }
+        }
+      }
+    });
+    // Ensure every company has an EBITDA value (explicit or estimated from headcount) before scoring/persisting.
+    csvTargets.forEach((target) => {
+      target.ebitda = resolveCompanyEbitda(target, target.scrapedData || {});
+    });
+    console.log(
+      `Matched ${matchedCount} of ${processingResults.length} scraped results to CSV targets`
+    );
+  }
+
+  // Also backfill EBITDA when we only have CSV/headcount and no scraped matches.
+  csvTargets.forEach((target) => {
+    target.ebitda = resolveCompanyEbitda(target, target.scrapedData || {});
+  });
+
+  // Step 3b: Run thesis-based scoring if user has a thesis
+  try {
+    const dashboard = await Dashboard.findOne({ user: userId, name: 'default' });
+    const thesisText = dashboard?.thesis?.trim();
+    if (thesisText && csvTargets.length > 0) {
+      const thesisCsv = await thesisToCsv(thesisText);
+      let customWeights = {};
+      try {
+        customWeights = await thesisToCustomWeights(thesisText);
+      } catch (weightErr) {
+        console.warn('Upload scoring custom weights skipped:', weightErr?.message || weightErr);
+        customWeights = {};
+      }
+      const companiesForScoring = csvTargets.map((t) => ({
+        name: t.name,
+        industry: t.industry,
+        description: t.description,
+        website: t.website,
+        revenue: t.revenue,
+        ...(t.scrapedData || {}),
+        country: resolveCompanyCountry(t, t.scrapedData || {}),
+        // Keep this after scrapedData spread so fallback is not overwritten by empty scraped values.
+        ebitda: resolveCompanyEbitda(t, t.scrapedData || {}),
+      }));
+      const scores = await runScoring(thesisCsv, companiesForScoring, { customWeights });
+      const scoresByNorm = Object.fromEntries(
+        Object.entries(scores).map(([k, v]) => [normalizeName(k), v])
+      );
+      csvTargets.forEach((t) => {
+        const score = scores[t.name] ?? scoresByNorm[normalizeName(t.name)];
+        if (score != null) t.score = Math.round(Math.max(0, Math.min(100, score)));
+      });
+      if (processingResults.length > 0) {
+        processingResults.forEach((r) => {
+          const name = r.company || r.name || r.company_name;
+          const score = scores[name] ?? (name ? scoresByNorm[normalizeName(name)] : null);
+          if (score != null) r.score = Math.round(Math.max(0, Math.min(100, score)));
+        });
+        updates.processingResults = processingResults;
+      }
+      console.log(`Applied thesis-based scores to ${csvTargets.length} companies`);
+    }
+  } catch (scoringErr) {
+    console.warn('Thesis scoring skipped:', scoringErr.message);
+  }
+
+  // Step 4: Sort by score and mark top 3 as featured
+  csvTargets.sort((a, b) => (b.score || 0) - (a.score || 0));
+  csvTargets.slice(0, 3).forEach((target) => {
+    target.featured = true;
+  });
+
+  // Step 5: Filter out any targets with invalid names and check for duplicates
+  const validTargets = csvTargets.filter((target) => {
+    const name = (target.name || '').trim();
+    return name && name.toLowerCase() !== 'unknown company' && name.length > 0;
+  });
+
+  // Step 6: Check for duplicates by name + userId (across all uploads for this user)
+  // This prevents the same company from being added multiple times from different uploads
+  const existingTargetNames = new Set();
+  const existingTargetsByUser = await Target.find({ userId });
+  existingTargetsByUser.forEach((t) => {
+    existingTargetNames.add(normalizeName(t.name));
+  });
+
+  const newTargets = validTargets.filter((target) => {
+    const normalizedName = normalizeName(target.name);
+    return !existingTargetNames.has(normalizeName(target.name)) && !existingTargetNames.has(normalizedName);
+  });
+
+  if (newTargets.length < validTargets.length) {
+    const skippedCount = validTargets.length - newTargets.length;
+    console.log(`Skipped ${skippedCount} duplicate target(s) that already exist for this user`);
+  }
+
+  // Step 7: Persist upload first so "See results" and targets show up even if thesis scoring restarts the server
+  const updated = await Upload.findOneAndUpdate(
+    { _id: id, user: userId },
+    updates,
+    { new: true, runValidators: true }
+  );
+
+  // Step 8: Create Target entries
+  if (newTargets.length > 0) {
+    await Target.insertMany(newTargets);
+    console.log(
+      `Created ${newTargets.length} targets from upload ${id} (${processingResults?.length || 0} with scraped data)`
+    );
+  } else {
+    console.log(
+      `No new targets to create from upload ${id} (all were duplicates or filtered out)`
+    );
+  }
+
+  // Step 9: Run thesis scoring in background (pip install can trigger nodemon restart; upload + targets already saved)
+  setImmediate(() => {
+    runThesisScoringInBackground(userId, id, updates.processingResults ?? processingResults, csvTargets).catch(
+      (err) => {
+        console.warn('Thesis scoring (background):', err?.message || err);
+      }
+    );
+  });
+
+  return updated;
 }
 
 /**
@@ -409,6 +623,85 @@ export async function updateUpload(req, res, next) {
   }
 }
 
+/**
+ * Start processing an upload in the background.
+ * - Quick 202 response to client
+ * - Heavy CSV + crawling + LLM work happens on the server, using stored fileContent
+ *   so the browser can be closed or the page navigated away.
+ */
+export async function startUploadProcessing(req, res, next) {
+  try {
+    assertDBConnected();
+    const { userId, id } = req.params;
+    const options = (req.body && req.body.options) || {};
+
+    const upload = await Upload.findOne({ _id: id, user: userId });
+    if (!upload) {
+      return res.status(404).json({ message: 'Upload not found' });
+    }
+    if (!upload.fileContent) {
+      return res.status(400).json({ message: 'Upload has no fileContent to process' });
+    }
+
+    // If already processing or done, don't start another job
+    if (upload.status === 'processing' || upload.status === 'done') {
+      return res.status(200).json({ started: false, status: upload.status });
+    }
+
+    // Mark as processing
+    await Upload.updateOne(
+      { _id: id, user: userId },
+      { $set: { status: 'processing' } }
+    );
+
+    // Immediately respond so the client is free to navigate/close
+    res.status(202).json({ started: true });
+
+    // Fire-and-forget background job
+    setImmediate(async () => {
+      try {
+        console.log(`Starting background processing for upload ${id}`);
+        const result = await processCSVWithPython(upload.fileContent || '', {
+          limit: options.limit ?? 250,
+          maxPages: options.maxPages ?? 5,
+          maxDepth: options.maxDepth ?? 1,
+          delay: options.delay ?? 0.01,
+          renderJs: options.renderJs !== false,
+          llmMaxTokens: options.llmMaxTokens ?? 800,
+          llmContextChars: options.llmContextChars ?? 12000,
+        });
+
+        const processingResults = Array.isArray(result?.results) ? result.results : [];
+        const updates = {
+          status: 'done',
+          processingResults,
+        };
+
+        // Re-fetch latest upload in case it changed meanwhile
+        const freshUpload = await Upload.findOne({ _id: id, user: userId });
+        const baseUpload = freshUpload || upload;
+
+        // Reuse the same heavy pipeline as updateUpload "done" branch
+        await createTargetsFromCsvAndProcessingResults(userId, id, baseUpload, updates);
+        console.log(`Background processing complete for upload ${id}`);
+      } catch (err) {
+        console.error(`Background processing failed for upload ${id}:`, err);
+        // Reset status so user can retry
+        try {
+          await Upload.updateOne(
+            { _id: id, user: userId },
+            { $set: { status: 'uploaded' } }
+          );
+        } catch (updateErr) {
+          console.error('Failed to reset upload status after background error:', updateErr);
+        }
+      }
+    });
+  } catch (err) {
+    next(err);
+  }
+}
+
 export async function deleteUpload(req, res, next) {
   try {
     assertDBConnected();
@@ -459,11 +752,216 @@ export async function downloadUpload(req, res, next) {
     const { userId, id } = req.params;
     const upload = await Upload.findOne({ _id: id, user: userId });
     if (!upload) return res.status(404).json({ message: 'Upload not found' });
-    const content = upload.fileContent || '';
-    const fileName = upload.originalFileName || `${upload.name || 'upload'}.csv`;
-    res.setHeader('Content-Type', upload.contentType || 'text/csv');
+
+    // Prefer exporting analyzed results for this upload (targets or processingResults).
+    const targets = await Target.find({ userId, uploadId: id }).lean();
+
+    function csvEscape(value) {
+      if (value == null) return '';
+      const s = String(value);
+      if (!/[",\n]/.test(s)) return s;
+      return `"${s.replace(/"/g, '""')}"`;
+    }
+
+    function extractContacts(scrapedData) {
+      if (!scrapedData) return [];
+      let raw = scrapedData.Apollo_Contacts;
+      if (!raw) return [];
+      let arr = [];
+      try {
+        if (typeof raw === 'string') {
+          arr = JSON.parse(raw);
+        } else if (Array.isArray(raw)) {
+          arr = raw;
+        }
+      } catch {
+        return [];
+      }
+      if (!Array.isArray(arr)) return [];
+      return arr
+        .filter((c) => c && typeof c === 'object')
+        .map((c) => {
+          const first = (c.first_name || '').trim();
+          const last = (c.last_name || '').trim();
+          const name = [first, last].filter(Boolean).join(' ').trim() || first || last || '';
+          return {
+            name,
+            title: (c.title || '').trim(),
+            email: (c.email || '').trim(),
+          };
+        })
+        .filter((c) => c.name || c.title || c.email);
+    }
+
+    const rows = [];
+    let maxContacts = 0;
+
+    // Helper to push a row and track max contact count
+    function addRow({ companyName, geography, industry, score, ebitdaEstimate, description, contacts }) {
+      if (contacts && contacts.length > maxContacts) {
+        maxContacts = contacts.length;
+      }
+      rows.push({
+        companyName,
+        geography,
+        industry,
+        score,
+        ebitdaEstimate,
+        description,
+        contacts: contacts || [],
+      });
+    }
+
+    // First choice: use Targets (normalized data including scrapedData)
+    if (Array.isArray(targets) && targets.length > 0) {
+      for (const t of targets) {
+        const scraped = t.scrapedData || {};
+        const companyName =
+          firstNonEmpty(
+            t.name,
+            scraped.company,
+            scraped.company_name,
+            scraped.name
+          ) || 'Unknown Company';
+
+        const geography = firstNonEmpty(
+          t.location,
+          scraped.location,
+          scraped.city,
+          resolveCompanyCountry(t, scraped)
+        );
+
+        const industry = firstNonEmpty(
+          t.industry,
+          scraped.industry,
+          scraped.sector,
+          'Uncategorized'
+        );
+
+        const scoreRaw = t.score ?? scraped.score ?? scraped.fit_score;
+        const scoreNum =
+          typeof scoreRaw === 'number'
+            ? Math.round(Math.max(0, Math.min(100, scoreRaw)))
+            : Number.isFinite(Number(scoreRaw))
+            ? Math.round(Math.max(0, Math.min(100, Number(scoreRaw))))
+            : '';
+
+        const ebitdaEstimate = resolveCompanyEbitda(t, scraped);
+
+        const description = firstNonEmpty(
+          t.description,
+          scraped.description,
+          scraped.summary,
+          scraped.products
+        );
+
+        const contacts = extractContacts(scraped);
+
+        addRow({ companyName, geography, industry, score: scoreNum, ebitdaEstimate, description, contacts });
+      }
+    }
+
+    // Second choice: if no targets but we have processingResults, build rows from raw results.
+    if (rows.length === 0 && Array.isArray(upload.processingResults) && upload.processingResults.length > 0) {
+      for (const r of upload.processingResults) {
+        const scraped = r || {};
+        const companyName =
+          firstNonEmpty(
+            scraped.company,
+            scraped.name,
+            scraped.company_name
+          ) || 'Unknown Company';
+
+        const geography = firstNonEmpty(
+          scraped.location,
+          scraped.city,
+          resolveCompanyCountry({}, scraped)
+        );
+
+        const industry = firstNonEmpty(
+          scraped.industry,
+          scraped.sector,
+          'Uncategorized'
+        );
+
+        const scoreRaw = scraped.score ?? scraped.fit_score;
+        const scoreNum =
+          typeof scoreRaw === 'number'
+            ? Math.round(Math.max(0, Math.min(100, scoreRaw)))
+            : Number.isFinite(Number(scoreRaw))
+            ? Math.round(Math.max(0, Math.min(100, Number(scoreRaw))))
+            : '';
+
+        const ebitdaEstimate = resolveCompanyEbitda({}, scraped);
+
+        const description = firstNonEmpty(
+          scraped.description,
+          scraped.summary,
+          scraped.products
+        );
+
+        const contacts = extractContacts(scraped);
+
+        addRow({ companyName, geography, industry, score: scoreNum, ebitdaEstimate, description, contacts });
+      }
+    }
+
+    // If we still have no rows (no targets and no processingResults), fall back to original file content.
+    if (rows.length === 0) {
+      const content = upload.fileContent || '';
+      const fileName = upload.originalFileName || `${upload.name || 'upload'}.csv`;
+      res.setHeader('Content-Type', upload.contentType || 'text/csv');
+      res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+      return res.send(content);
+    }
+
+    const baseHeaders = [
+      'company_name',
+      'geography',
+      'industry',
+      'fit_score',
+      'ebitda_estimate',
+      'company_description',
+    ];
+
+    const contactHeaders = [];
+    for (let i = 1; i <= maxContacts; i++) {
+      contactHeaders.push(`contact${i}_name`, `contact${i}_title`, `contact${i}_email`);
+    }
+
+    const headerLine = [...baseHeaders, ...contactHeaders].map(csvEscape).join(',');
+
+    const csvLines = [headerLine];
+    for (const row of rows) {
+      const cols = [
+        row.companyName,
+        row.geography,
+        row.industry,
+        row.score,
+        row.ebitdaEstimate,
+        row.description,
+      ];
+      for (let i = 0; i < maxContacts; i++) {
+        const c = row.contacts[i];
+        if (c) {
+          cols.push(c.name || '', c.title || '', c.email || '');
+        } else {
+          cols.push('', '', '');
+        }
+      }
+      csvLines.push(cols.map(csvEscape).join(','));
+    }
+
+    const csvContent = csvLines.join('\n');
+    const baseOriginalName = upload.originalFileName || `${upload.name || 'upload'}.csv`;
+    const dotIndex = baseOriginalName.lastIndexOf('.');
+    const fileName =
+      dotIndex > 0
+        ? `${baseOriginalName.slice(0, dotIndex)}_results${baseOriginalName.slice(dotIndex)}`
+        : `${baseOriginalName}_results.csv`;
+    res.setHeader('Content-Type', 'text/csv;charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    return res.send(content);
+    return res.send(csvContent);
   } catch (err) {
     next(err);
   }

@@ -103,7 +103,12 @@ function DownloadButton({ upload }) {
       const ensured = await ensureUser();
       const url = `/api/users/${ensured._id}/uploads/${id}/download`;
       const baseURL = import.meta?.env?.VITE_API_URL || 'http://localhost:4000';
-      const res = await fetch(`${baseURL}${url}`, { credentials: 'include' });
+      const token = localStorage.getItem('authToken');
+      const headers = {};
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      const res = await fetch(`${baseURL}${url}`, { credentials: 'include', headers });
       if (res.ok) {
         csvText = await res.text();
       }

@@ -400,6 +400,8 @@ def llm_summarize(
 
 # Rate limiting for Brave Search API - simple wait time between calls
 BRAVE_API_RATE_LIMIT = float(os.getenv("BRAVE_API_RATE_LIMIT", "1.0"))
+# Safety cap on how many companies we will hit Brave Search for in a single run
+BRAVE_COMPANY_LIMIT = int(os.getenv("BRAVE_COMPANY_LIMIT", "250"))
 
 
 def find_company_url(company_name: str) -> Optional[str]:
@@ -977,7 +979,7 @@ def ensure_abs_path(path: str) -> str:
 
 def main():
     parser = argparse.ArgumentParser(description="Crawl company websites and extract info")
-    parser.add_argument("--limit", type=int, default=5, help="Max number of companies to process (0 = all)")
+    parser.add_argument("--limit", type=int, default=250, help="Max number of companies to process (0 = all)")
     parser.add_argument("--crawl-all", action="store_true", help="Crawl entire site (overrides depth/pages)")
     parser.add_argument("--max-pages", type=int, default=6, help="Maximum pages per site")
     parser.add_argument("--max-depth", type=int, default=1, help="Maximum crawl depth per site")
@@ -1014,10 +1016,15 @@ def main():
 
     # Look up URLs for companies that don't have them
     companies_with_urls: List[Tuple[str, str]] = []
+    brave_lookups = 0
     for company, url in companies:
         if url:
             companies_with_urls.append((company, url))
         else:
+            if BRAVE_COMPANY_LIMIT and brave_lookups >= BRAVE_COMPANY_LIMIT:
+                log_print(f"  ⚠️  Brave Search lookup limit ({BRAVE_COMPANY_LIMIT}) reached; skipping URL lookup for {company}")
+                continue
+            brave_lookups += 1
             log_print(f"\n🔍 Looking up URL for: {company}")
             found_url = find_company_url(company)
             if found_url:
