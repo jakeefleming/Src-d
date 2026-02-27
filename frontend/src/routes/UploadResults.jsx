@@ -123,7 +123,7 @@ function UploadResults() {
           <div className="upload-results-container">
             <div className="upload-results-header">
               <div>
-                <h1 className="upload-results-title">Processing Results</h1>
+                <h1 className="upload-results-title">Uploaded Results</h1>
                 <p className="upload-results-subtitle">{upload.name}</p>
               </div>
               <Button variant="secondary" onClick={() => navigate('/uploads')}>
@@ -147,7 +147,7 @@ function UploadResults() {
         <div className="upload-results-container">
           <div className="upload-results-header">
             <div>
-              <h1 className="upload-results-title">Processing Results</h1>
+              <h1 className="upload-results-title">Uploaded Results</h1>
               <p className="upload-results-subtitle">
                 {upload.name} • {results.length} {results.length === 1 ? 'company' : 'companies'}
               </p>
