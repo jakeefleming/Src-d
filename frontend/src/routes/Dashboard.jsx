@@ -72,11 +72,14 @@ function Dashboard() {
 
   const stageSummary = useMemo(() => {
     if (!Array.isArray(pipelineStages) || pipelineStages.length === 0) return [];
-    return pipelineStages.map((stage) => ({
-      key: stage.stage || 'unknown',
-      label: (stage.stage || '').toUpperCase() || 'UNKNOWN',
-      count: stage.count ?? 0,
-    }));
+    // Hide LOI in the Quick Stats pipeline distribution
+    return pipelineStages
+      .filter((stage) => (stage.stage || '').toLowerCase() !== 'loi')
+      .map((stage) => ({
+        key: stage.stage || 'unknown',
+        label: (stage.stage || '').toUpperCase() || 'UNKNOWN',
+        count: stage.count ?? 0,
+      }));
   }, [pipelineStages]);
 
   const lastSyncedDisplay = useMemo(() => {
