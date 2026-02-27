@@ -23,7 +23,7 @@ function EmptyState() {
         </div>
         <h3 className="empty-state-title">No uploads yet</h3>
         <p className="empty-state-description">
-          Get started by uploading your first conference CSV
+          Get started by uploading your first CSV
         </p>
         <Link to="/upload">
           <Button>Upload Your First CSV</Button>

@@ -73,7 +73,7 @@ function Uploads() {
           <div>
             <h1 className="uploads-title">Uploads</h1>
             <p className="uploads-subtitle">
-              Manage your conference CSVs and track processing status
+              Upload a CSV of target company names to score them against your investment thesis and pull key details.
             </p>
           </div>
           <Button onClick={() => navigate('/upload')}>

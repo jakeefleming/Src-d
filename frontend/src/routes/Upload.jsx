@@ -203,9 +203,6 @@ function Upload() {
       <main className="upload-main">
         <div className="upload-container">
           <h1 className="upload-title">Upload CSV</h1>
-          <p className="upload-subtitle">
-            Upload a CSV to pull company details and compare them to your investment thesis.
-          </p>
 
           <form onSubmit={handleSubmit} className="upload-form">
             <div className="upload-form-group">
@@ -268,7 +265,7 @@ function Upload() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => navigate('/')}
+                onClick={() => navigate('/uploads')}
                 disabled={submitting}
               >
                 Cancel

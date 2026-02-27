@@ -33,7 +33,6 @@ function UploadTable({ uploads, onDelete }) {
           <thead>
             <tr>
               <th>Name</th>
-              <th>Rows</th>
               <th>Created</th>
               <th>Status</th>
               <th>Actions</th>
@@ -43,7 +42,6 @@ function UploadTable({ uploads, onDelete }) {
             {uploads.map((upload) => (
               <tr key={upload._id || upload.id}>
                 <td className="font-medium">{upload.name}</td>
-                <td>{upload.rowCount}</td>
                 <td className="text-gray-600">{formatDate(upload.createdAt)}</td>
                 <td>
                   <StatusBadge status={upload.status} />
