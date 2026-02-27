@@ -120,9 +120,6 @@ function Upload() {
       <main className="upload-main">
         <div className="upload-container">
           <h1 className="upload-title">Upload CSV</h1>
-          <p className="upload-subtitle">
-            Select a CSV file to create a new upload
-          </p>
 
           <form onSubmit={handleSubmit} className="upload-form">
             <div className="upload-form-group">
@@ -170,7 +167,7 @@ function Upload() {
               <Button
                 type="button"
                 variant="secondary"
-                onClick={() => navigate('/')}
+                onClick={() => navigate('/uploads')}
                 disabled={submitting}
               >
                 Cancel
@@ -179,7 +176,7 @@ function Upload() {
                 type="submit"
                 disabled={!file || submitting}
               >
-                {submitting ? 'Creating...' : 'Create Upload'}
+                {submitting ? 'Creating...' : 'Get Results'}
               </Button>
             </div>
           </form>
