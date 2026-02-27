@@ -156,18 +156,18 @@ function computeFromTargets(targets = []) {
     return acc;
   }, {});
 
-  let matchesFound = 0;
-
   for (const target of pipelineTargets) {
     const stage = (target.stage || 'outreach').toLowerCase();
     if (stageCounts[stage] !== undefined) {
       stageCounts[stage] += 1;
     }
-    // IOI and LOI are considered matches
-    if (['ioi', 'loi'].includes(stage)) {
-      matchesFound += 1;
-    }
   }
+
+  // Matches Found: all companies (in or out of pipeline) with score >= 70
+  const matchesFound = allTargets.reduce((sum, t) => {
+    const score = typeof t.score === 'number' ? t.score : NaN;
+    return Number.isFinite(score) && score >= 70 ? sum + 1 : sum;
+  }, 0);
 
   const pipelineStages = Object.entries(stageCounts).map(([stage, count]) => ({
     stage,
@@ -272,7 +272,11 @@ export async function getDashboardSnapshot(req, res, next) {
       count,
     }));
 
-    const matchesFromTargets = targetStageCounts.ioi + targetStageCounts.loi; // IOI and LOI are matches
+  // Matches Found: all companies (in or out of pipeline) with score >= 70
+  const matchesFromTargets = allTargets.reduce((sum, t) => {
+    const score = typeof t.score === 'number' ? t.score : NaN;
+    return Number.isFinite(score) && score >= 70 ? sum + 1 : sum;
+  }, 0);
 
     // Always use current target counts - snapshot should reflect current state, not preserve old values
     const computedActiveDeals = totalPipelineTargets;
