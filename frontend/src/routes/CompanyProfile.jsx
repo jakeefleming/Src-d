@@ -573,14 +573,6 @@ function CompanyProfile() {
         <div className="bg-white rounded-xl shadow p-6 mt-6">
           <div className="flex items-center justify-between gap-3 mb-4">
             <h2 className="text-lg font-semibold text-gray-900">Outreach</h2>
-            {contacts.length > 0 && (
-              <Button
-                variant="secondary"
-                onClick={() => openReachOut(activeContact?.id)}
-              >
-                Reach Out
-              </Button>
-            )}
           </div>
           {contacts.length === 0 ? (
             <p className="text-gray-500">No contacts yet.</p>
@@ -598,7 +590,22 @@ function CompanyProfile() {
                       <div>
                         <div className="font-medium text-gray-900">{c.name}</div>
                         <div className="text-sm text-gray-600">{c.title}</div>
-                        <div className="text-sm text-gray-500">{c.email}</div>
+                        <div className="text-sm text-blue-600 hover:underline cursor-pointer">
+                          {c.email}
+                        </div>
+                        {c.linkedinUrl && (
+                          <div className="text-sm text-gray-500">
+                            LinkedIn:{' '}
+                            <a
+                              href={c.linkedinUrl}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                              className="text-blue-600 hover:underline cursor-pointer"
+                            >
+                              View profile
+                            </a>
+                          </div>
+                        )}
                         <div className="text-xs text-gray-500 mt-1">
                           Last outreached: {c.lastOutreached || 'Never'}
                         </div>
