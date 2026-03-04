@@ -87,6 +87,22 @@ function normalizePreferences(preferences = {}) {
   };
 }
 
+function normalizeAvailability(availability = {}) {
+  const rawSlots = Array.isArray(availability.slots) ? availability.slots : [];
+  const slots = rawSlots
+    .map((slot) => ({
+      date: safeString(slot.date || '').slice(0, 10),
+      startTime: safeString(slot.startTime || '').slice(0, 5),
+      endTime: safeString(slot.endTime || '').slice(0, 5),
+    }))
+    .filter((slot) => slot.date && slot.startTime);
+
+  return {
+    slots,
+    timezone: safeString(availability.timezone || ''),
+  };
+}
+
 function getToneDescription(tone) {
   const toneMap = {
     professional: 'Professional and business-appropriate',
@@ -115,14 +131,18 @@ function getFormalityDescription(formality) {
   return formalityMap[formality] || formalityMap['semi-formal'];
 }
 
-function buildUserPrompt({ profile, company, contact, whyInterested, preferences }) {
+function buildUserPrompt({ profile, company, contact, whyInterested, preferences, availability }) {
   const { tone, length, formality, customInstructions, customPrompt } = preferences;
+  const normalizedAvailability = availability || { slots: [], timezone: '' };
+  const hasSlots =
+    Array.isArray(normalizedAvailability.slots) && normalizedAvailability.slots.length > 0;
   
   const payload = {
     firmProfile: profile,
     targetCompany: company,
     targetContact: contact,
     whyInterested: safeString(whyInterested),
+    availability: normalizedAvailability,
   };
 
   // If user provided a custom prompt, use it with the data appended
@@ -144,6 +164,10 @@ function buildUserPrompt({ profile, company, contact, whyInterested, preferences
   const lengthRange = getLengthRange(length);
   const formalityDesc = getFormalityDescription(formality);
 
+  const availabilityInstruction = hasSlots
+    ? '- Clear CTA: propose a short call using ONLY the provided availability.slots time windows from the structured data (do not invent new times). Mention the timezone explicitly.'
+    : '- Clear CTA: ask the recipient for their availability for a short call (do not suggest specific times or time windows).';
+
   const promptLines = [
     `Generate a ${toneDesc.toLowerCase()}, personalized outreach email for a PE firm.`,
     'You must only use provided facts; if a field is empty, keep wording generic.',
@@ -154,11 +178,18 @@ function buildUserPrompt({ profile, company, contact, whyInterested, preferences
     `- Tone: ${toneDesc}, ${formalityDesc}.`,
     '- Reference 1-2 specific company details from summary/highlights.',
     '- Explain who we are and investment focus in 1-2 sentences.',
-    '- Clear CTA: propose a short call and either suggest 2 time windows or ask for availability.',
+    availabilityInstruction,
     '- Avoid salesy language/buzzwords.',
     '- If contactFirstName missing, start with "Hi there,".',
     '- CRITICAL SIGN-OFF RULE: The email body must end with a blank line, then "Best regards," on its own line, then a line break (\\n), then the firmName on the next line. Both lines must be fully left-aligned with no indentation or extra spaces before the firmName. Do NOT add senderName, senderTitle, or any other text. Do NOT repeat "Best regards" or the firm name anywhere else. Example: "...looking forward to connecting.\\n\\nBest regards,\\nAcme Capital" (both lines left-aligned, no spaces before company name).',
   ];
+
+  if (hasSlots) {
+    promptLines.push('');
+    promptLines.push(
+      'The available time windows are provided in availability.slots with date, startTime, endTime, and availability.timezone. Convert them into natural language in the body (e.g., "Tuesday, March 10 between 9:00–9:30am ET") and do NOT add any other times.',
+    );
+  }
 
   // Add custom instructions if provided
   if (customInstructions) {
@@ -212,6 +243,7 @@ export async function generateOutreachEmail(req, res, next) {
     const contact = normalizeContact(body.contact);
     const whyInterested = body.whyInterested || '';
     const preferences = normalizePreferences(body.preferences);
+    const availability = normalizeAvailability(body.availability || {});
 
     const systemMessage = {
       role: 'system',
@@ -221,7 +253,7 @@ export async function generateOutreachEmail(req, res, next) {
 
     const userMessage = {
       role: 'user',
-      content: buildUserPrompt({ profile, company, contact, whyInterested, preferences }),
+      content: buildUserPrompt({ profile, company, contact, whyInterested, preferences, availability }),
     };
 
     const messages = [systemMessage, userMessage];
