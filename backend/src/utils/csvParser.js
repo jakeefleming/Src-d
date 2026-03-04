@@ -86,7 +86,14 @@ export function parseCSV(csvContent) {
         const value = row[idx]?.trim() || '';
         if (value) {
           // Map common CSV column names to our model fields
-          if (header.includes('company') && !header.includes('parent')) {
+          if (
+            // Typical company columns
+            ((header.includes('company') && !header.includes('parent')) ||
+              header === 'name' ||
+              header.includes('firm') ||
+              header.includes('organization') ||
+              header === 'org')
+          ) {
             company.name = value;
           } else if (header.includes('url') || header === 'website') {
             company.url = value;
@@ -110,6 +117,15 @@ export function parseCSV(csvContent) {
           }
         }
       });
+
+      // Fallback: if no name was inferred from headers, assume the first column is the company name.
+      // This makes us more tolerant of unconventional header labels while still aligning with the Python script.
+      if (!company.name && row[0]) {
+        const fallbackName = row[0].trim();
+        if (fallbackName) {
+          company.name = fallbackName;
+        }
+      }
     } else {
       // No headers - assume simple format: name, url
       company.name = row[0]?.trim() || '';
