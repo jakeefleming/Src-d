@@ -866,6 +866,90 @@ def fetch_apollo_organization(domain: str) -> Optional[Dict]:
         return None
 
 
+def score_contact_title(title: Optional[str]) -> int:
+    """
+    Heuristic scoring for contact job titles so we can prioritize
+    CEO / Founder / President, then C‑level, then VP/Head, then Director/Manager.
+    Higher score = higher priority.
+    """
+    if not title:
+        return 0
+    t = title.lower()
+    score = 0
+
+    # Very top-tier decision makers
+    if any(
+        kw in t
+        for kw in [
+            "chief executive officer",
+            " ceo",
+            "ceo ",
+            "founder",
+            "co-founder",
+            "co founder",
+            "president",
+            "owner",
+            "co-owner",
+            "co owner",
+            "managing partner",
+            "general partner",
+        ]
+    ):
+        score += 100
+
+    # Other C-level execs
+    if any(
+        kw in t
+        for kw in [
+            "chief ",
+            " cfo",
+            " coo",
+            " cto",
+            " cio",
+            " cpo",
+            " cro",
+            " cmo",
+            "chief technology officer",
+            "chief financial officer",
+            "chief operating officer",
+            "chief marketing officer",
+            "chief revenue officer",
+            "chief information officer",
+        ]
+    ):
+        score += 80
+
+    # VP-level
+    if any(
+        kw in t
+        for kw in [
+            "vp ",
+            " vp,",
+            "svp",
+            "evp",
+            "vice president",
+            "vice-president",
+        ]
+    ):
+        score += 60
+
+    # "Head of ..." roles
+    if "head of" in t or t.startswith("head,"):
+        score += 50
+
+    # Director / Manager tiers
+    if "director" in t:
+        score += 40
+    if "manager" in t:
+        score += 30
+
+    # Senior individual contributors / partners
+    if any(kw in t for kw in ["principal", "lead", "partner"]):
+        score += 20
+
+    return score
+
+
 def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]], llm: Optional[Dict[str, Optional[str]]], pages_crawled: List[str], apollo_data: Optional[List[Dict]] = None, apollo_org_data: Optional[Dict] = None) -> Dict[str, Optional[str]]:
     result: Dict[str, Optional[str]] = {
         "company": company,
@@ -915,7 +999,17 @@ def normalize_result(company: str, url: str, heuristics: Dict[str, Optional[str]
         try:
             apollo_contacts = []
             names = []
-            for c in apollo_data:
+            # Sort contacts so that C‑suite / founders / presidents are first,
+            # then VP/Head, then Director/Manager, etc.
+            def _contact_sort_key(c: Dict) -> int:
+                title = (c.get("title") or "").strip()
+                base_score = score_contact_title(title)
+                has_email = 1 if (c.get("email") or "").strip() else 0
+                # Weight title much more heavily than email presence,
+                # but still prefer contacts where we have an actual email.
+                return base_score * 10 + has_email
+
+            for c in sorted(apollo_data, key=_contact_sort_key, reverse=True):
                 if not isinstance(c, dict):
                     continue
                 first_name = (c.get("first_name") or "").strip()
