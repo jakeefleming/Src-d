@@ -34,6 +34,15 @@ function Uploads() {
     loadUploads();
   }, [loadUploads]);
 
+  // Poll uploads while any are processing so status updates without navigation.
+  useEffect(() => {
+    if (!uploads.some((u) => u?.status === 'processing')) return;
+    const intervalId = setInterval(() => {
+      loadUploads().catch(() => {});
+    }, 5000);
+    return () => clearInterval(intervalId);
+  }, [uploads, loadUploads]);
+
   const refreshTargets = async () => {
     try {
       await Promise.all([

@@ -1084,6 +1084,8 @@ def main():
     parser.add_argument("--llm-context-chars", type=int, default=12000, help="Max characters of context to send to LLM")
     parser.add_argument("--input", type=str, help="Input CSV file path")
     parser.add_argument("--output-dir", type=str, help="Output directory for results")
+    parser.add_argument("--output-jsonl", type=str, help="Optional exact output JSONL file path")
+    parser.add_argument("--output-csv", type=str, help="Optional exact output CSV file path")
     args = parser.parse_args()
 
     # Use provided input or default (relative to script dir)
@@ -1098,10 +1100,12 @@ def main():
     else:
         output_dir = ensure_abs_path(os.path.join(_SCRIPT_DIR, "output"))
     
-    # Generate unique output filenames with timestamp
+    os.makedirs(output_dir, exist_ok=True)
+
+    # Generate unique output filenames with timestamp unless explicitly provided
     timestamp = int(time.time() * 1000)
-    out_jsonl = os.path.join(output_dir, f"company_info_{timestamp}.jsonl")
-    out_csv = os.path.join(output_dir, f"company_info_{timestamp}.csv")
+    out_jsonl = ensure_abs_path(args.output_jsonl) if args.output_jsonl else os.path.join(output_dir, f"company_info_{timestamp}.jsonl")
+    out_csv = ensure_abs_path(args.output_csv) if args.output_csv else os.path.join(output_dir, f"company_info_{timestamp}.csv")
 
     companies = read_companies_from_csv(csv_input)
     if args.limit and args.limit > 0:
@@ -1130,98 +1134,102 @@ def main():
         log_print("❌ No companies with valid URLs to process")
         return
 
-    os.makedirs(output_dir, exist_ok=True)
+    headers = [
+        "company", "url", "products", "parent_company", "management", "industry", "location", "sources", "pages_crawled",
+        "headcount", "employees",
+        "Apollo_Contacts", "apollo_people_names"
+    ]
 
-    results: List[Dict[str, Optional[str]]] = []
+    processed = 0
+    log_print(f"\n📝 Writing results incrementally to:")
+    log_print(f"  - {out_jsonl}")
+    log_print(f"  - {out_csv}")
 
-    for i, (company, url) in enumerate(companies_with_urls, 1):
-        log_print(f"\n[{i}/{len(companies)}] Processing: {company}")
-        log_print(f"  URL: {url}")
-        log_print(f"  Crawling website...")
-        max_pages = args.max_pages
-        max_depth = args.max_depth
-        if args.crawl_all:
+    # Stream results to disk per company so partial progress is preserved even if the process exits early.
+    with open(out_jsonl, "w", encoding="utf-8") as jf, open(out_csv, "w", newline="", encoding="utf-8") as cf:
+        writer = csv.writer(cf)
+        writer.writerow(headers)
+        cf.flush()
+
+        for i, (company, url) in enumerate(companies_with_urls, 1):
+            log_print(f"\n[{i}/{len(companies)}] Processing: {company}")
+            log_print(f"  URL: {url}")
+            log_print(f"  Crawling website...")
             max_pages = args.max_pages
             max_depth = args.max_depth
-        ordered_urls, pages_html = crawl_site(
-            url,
-            max_pages=max_pages,
-            max_depth=max_depth,
-            request_delay=args.delay,
-            render_js=bool(args.render_js),
-        )
-        log_print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
-        
-        if not pages_html:
-            log_print(f"  ❌ Failed to crawl any pages")
-            results.append(
-                {
+            if args.crawl_all:
+                max_pages = args.max_pages
+                max_depth = args.max_depth
+            ordered_urls, pages_html = crawl_site(
+                url,
+                max_pages=max_pages,
+                max_depth=max_depth,
+                request_delay=args.delay,
+                render_js=bool(args.render_js),
+            )
+            log_print(f"  Crawled {len(pages_html)} pages: {', '.join(ordered_urls[:3])}{'...' if len(ordered_urls) > 3 else ''}")
+
+            if not pages_html:
+                log_print(f"  ❌ Failed to crawl any pages")
+                rec = {
                     "company": company,
                     "url": url,
                     "products": None,
                     "parent_company": None,
                     "management": None,
+                    "industry": None,
+                    "location": None,
                     "sources": "unreachable",
                     "pages_crawled": None,
+                    "Apollo_Contacts": None,
+                    "apollo_people_names": None,
+                    "headcount": None,
+                    "employees": None,
                 }
-            )
-            continue
+            else:
+                log_print(f"  Extracting information...")
+                heur = aggregate_extractions(pages_html)
 
-        log_print(f"  Extracting information...")
-        heur = aggregate_extractions(pages_html)
-        
-        log_print(f"  Running LLM analysis...")
-        # Run LLM and Apollo in parallel to save time
-        import concurrent.futures
-        domain = extract_domain_from_url(url)
-        with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
-            llm_future = executor.submit(
-                llm_summarize,
-                heur.get("page_text_sample") or "",
-                company,
-                model=args.llm_model,
-                max_tokens=args.llm_max_tokens,
-                context_chars=args.llm_context_chars,
-            )
-            apollo_people_future = executor.submit(fetch_apollo_people, domain)
-            apollo_org_future = executor.submit(fetch_apollo_organization, domain)
-            
-            llm = llm_future.result()
-            apollo_data = apollo_people_future.result()
-            apollo_org_data = apollo_org_future.result()
-        
-        if llm:
-            log_print(f"  ✅ LLM analysis complete")
-        else:
-            log_print(f"  ⚠️  LLM analysis skipped (no API key or error)")
-        
-        if apollo_data:
-            log_print(f"  ✅ Apollo people data retrieved")
-        else:
-            log_print(f"  ⚠️  Apollo people data skipped (no API key or error)")
-        
-        if apollo_org_data:
-            log_print(f"  ✅ Apollo organization data retrieved")
-        else:
-            log_print(f"  ⚠️  Apollo organization data skipped (no API key or error)")
-        results.append(normalize_result(company, url, heur, llm, ordered_urls, apollo_data, apollo_org_data))
-        log_print(f"  ✅ Completed: {company}")
+                log_print(f"  Running LLM analysis...")
+                # Run LLM and Apollo in parallel to save time
+                import concurrent.futures
+                domain = extract_domain_from_url(url)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=3) as executor:
+                    llm_future = executor.submit(
+                        llm_summarize,
+                        heur.get("page_text_sample") or "",
+                        company,
+                        model=args.llm_model,
+                        max_tokens=args.llm_max_tokens,
+                        context_chars=args.llm_context_chars,
+                    )
+                    apollo_people_future = executor.submit(fetch_apollo_people, domain)
+                    apollo_org_future = executor.submit(fetch_apollo_organization, domain)
 
-    log_print(f"\n📝 Writing results...")
-    # Write JSONL
-    with open(out_jsonl, "w", encoding="utf-8") as jf:
-        for rec in results:
+                    llm = llm_future.result()
+                    apollo_data = apollo_people_future.result()
+                    apollo_org_data = apollo_org_future.result()
+
+                if llm:
+                    log_print(f"  ✅ LLM analysis complete")
+                else:
+                    log_print(f"  ⚠️  LLM analysis skipped (no API key or error)")
+
+                if apollo_data:
+                    log_print(f"  ✅ Apollo people data retrieved")
+                else:
+                    log_print(f"  ⚠️  Apollo people data skipped (no API key or error)")
+
+                if apollo_org_data:
+                    log_print(f"  ✅ Apollo organization data retrieved")
+                else:
+                    log_print(f"  ⚠️  Apollo organization data skipped (no API key or error)")
+
+                rec = normalize_result(company, url, heur, llm, ordered_urls, apollo_data, apollo_org_data)
+
+            # Write JSONL + CSV row immediately
             jf.write(json.dumps(rec, ensure_ascii=False) + "\n")
-
-    # Write CSV (include headcount/employees for estimated EBITDA)
-    with open(out_csv, "w", newline="", encoding="utf-8") as cf:
-        writer = csv.writer(cf)
-        writer.writerow([
-            "company", "url", "products", "parent_company", "management", "industry", "location", "sources", "pages_crawled",
-            "headcount", "employees",
-            "Apollo_Contacts", "apollo_people_names"
-        ])
-        for rec in results:
+            jf.flush()
             writer.writerow([
                 rec.get("company"),
                 rec.get("url"),
@@ -1237,7 +1245,11 @@ def main():
                 rec.get("Apollo_Contacts"),
                 rec.get("apollo_people_names"),
             ])
-    
+            cf.flush()
+
+            processed += 1
+            log_print(f"  ✅ Completed: {company}")
+
     log_print(f"✅ All done! Results saved to:")
     log_print(f"  - {out_jsonl}")
     log_print(f"  - {out_csv}")
