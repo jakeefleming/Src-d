@@ -1,5 +1,5 @@
 import { spawn } from 'child_process';
-import { writeFile, unlink, mkdir, readFile, access, copyFile } from 'fs/promises';
+import { writeFile, unlink, mkdir, readFile, access, copyFile, stat, open as openFile } from 'fs/promises';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -130,6 +130,7 @@ export async function processCSVWithPython(csvContent, options = {}) {
     renderJs = true,
     llmMaxTokens = 800,
     llmContextChars = 12000,
+    onResult = null,
   } = options;
   
   // Ensure temp and output directories exist
@@ -140,6 +141,8 @@ export async function processCSVWithPython(csvContent, options = {}) {
   const timestamp = Date.now();
   const inputFile = join(TEMP_DIR, `input_${timestamp}.csv`);
   const outputDir = TEMP_DIR;
+  const outputJsonl = join(outputDir, `company_info_stream_${timestamp}.jsonl`);
+  const outputCsv = join(outputDir, `company_info_stream_${timestamp}.csv`);
   
   try {
     // Write CSV content to temp file
@@ -169,6 +172,8 @@ export async function processCSVWithPython(csvContent, options = {}) {
         '--llm-context-chars', llmContextChars.toString(),
         '--input', inputFile,
         '--output-dir', outputDir,
+        '--output-jsonl', outputJsonl,
+        '--output-csv', outputCsv,
       ];
       
       if (renderJs) {
@@ -182,6 +187,82 @@ export async function processCSVWithPython(csvContent, options = {}) {
       
       let stdout = '';
       let stderr = '';
+
+      // Optional: stream JSONL results while the Python process runs.
+      let stopStreaming = false;
+      let streamPromise = null;
+      if (typeof onResult === 'function') {
+        streamPromise = (async () => {
+          let offset = 0;
+          let remainder = '';
+
+          async function sleep(ms) {
+            return new Promise((r) => setTimeout(r, ms));
+          }
+
+          while (!stopStreaming) {
+            try {
+              const st = await stat(outputJsonl);
+              if (st.size > offset) {
+                const handle = await openFile(outputJsonl, 'r');
+                try {
+                  const length = st.size - offset;
+                  const buffer = Buffer.alloc(length);
+                  const { bytesRead } = await handle.read(buffer, 0, length, offset);
+                  offset += bytesRead;
+
+                  const text = remainder + buffer.slice(0, bytesRead).toString('utf-8');
+                  const lines = text.split('\n');
+                  remainder = lines.pop() || '';
+
+                  for (const line of lines) {
+                    const trimmed = line.trim();
+                    if (!trimmed) continue;
+                    try {
+                      const parsed = JSON.parse(trimmed);
+                      await onResult(parsed);
+                    } catch (e) {
+                      console.warn('Streaming: failed to parse JSONL line:', trimmed.slice(0, 200));
+                    }
+                  }
+                } finally {
+                  await handle.close();
+                }
+              }
+            } catch {
+              // File may not exist yet; ignore.
+            }
+            await sleep(1000);
+          }
+
+          // Flush any remaining bytes after stop signal
+          try {
+            const st = await stat(outputJsonl);
+            if (st.size > offset) {
+              const handle = await openFile(outputJsonl, 'r');
+              try {
+                const length = st.size - offset;
+                const buffer = Buffer.alloc(length);
+                const { bytesRead } = await handle.read(buffer, 0, length, offset);
+                const text = remainder + buffer.slice(0, bytesRead).toString('utf-8');
+                const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+                for (const line of lines) {
+                  try {
+                    const parsed = JSON.parse(line);
+                    await onResult(parsed);
+                  } catch {
+                    // ignore
+                  }
+                }
+              } finally {
+                await handle.close();
+              }
+            }
+          } catch {
+            // ignore
+          }
+        })();
+      }
       
       pythonProcess.stdout.on('data', (data) => {
         const text = data.toString();
@@ -196,35 +277,25 @@ export async function processCSVWithPython(csvContent, options = {}) {
       });
       
       pythonProcess.on('close', async (code) => {
+        stopStreaming = true;
+        try {
+          if (streamPromise) await streamPromise;
+        } catch {
+          // Ignore streaming errors
+        }
+
         if (code !== 0) {
-          await cleanup([inputFile]);
+          await cleanup([inputFile, outputJsonl, outputCsv]);
           reject(new Error(`Python script failed with code ${code}: ${stderr || stdout}`));
           return;
         }
         
         // Find the output files (they have timestamp in name)
         try {
-          const fs = await import('fs/promises');
-          const files = await fs.readdir(outputDir);
-          
-          // Find the most recent output files matching our pattern
-          const jsonlFiles = files
-            .filter(f => f.startsWith('company_info_') && f.endsWith('.jsonl'))
-            .sort()
-            .reverse();
-          const csvFiles = files
-            .filter(f => f.startsWith('company_info_') && f.endsWith('.csv'))
-            .sort()
-            .reverse();
-          
-          if (jsonlFiles.length === 0) {
-            await cleanup([inputFile]);
-            reject(new Error('No output JSONL file found'));
-            return;
-          }
-          
-          const jsonlFile = join(outputDir, jsonlFiles[0]);
-          const csvFile = csvFiles.length > 0 ? join(outputDir, csvFiles[0]) : null;
+          // We passed explicit output paths; read those.
+          const jsonlFile = outputJsonl;
+          const csvFile = outputCsv;
+          await access(jsonlFile);
           
           // Read results from output files
           const jsonlContent = await readFile(jsonlFile, 'utf-8');
@@ -265,13 +336,13 @@ export async function processCSVWithPython(csvContent, options = {}) {
             savedFiles: { jsonl: savedJsonl, csv: csvFile ? savedCsv : null },
           });
         } catch (readError) {
-          await cleanup([inputFile]);
+          await cleanup([inputFile, outputJsonl, outputCsv]);
           reject(new Error(`Failed to read results: ${readError.message}`));
         }
       });
       
       pythonProcess.on('error', async (error) => {
-        await cleanup([inputFile]);
+        await cleanup([inputFile, outputJsonl, outputCsv]);
         reject(new Error(`Failed to start Python process: ${error.message}`));
       });
     });
@@ -280,7 +351,7 @@ export async function processCSVWithPython(csvContent, options = {}) {
   } catch (error) {
     // Try to cleanup on error
     try {
-      await cleanup([inputFile]);
+      await cleanup([inputFile, outputJsonl, outputCsv]);
     } catch (cleanupError) {
       // Ignore cleanup errors
     }
