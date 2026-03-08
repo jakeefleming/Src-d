@@ -185,9 +185,6 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
       <div className="flex items-center justify-between mb-5">
         <div className="flex items-center gap-3">
           <h2 className="text-lg font-semibold text-gray-900">Outreach Summary</h2>
-          <span className={`px-2.5 py-1 rounded-full text-xs font-medium border ${pill.bg} ${pill.textColor} ${pill.border}`}>
-            {pill.text}
-          </span>
         </div>
         <div className="text-xs text-gray-500">
           {lastActivityText ? `Last activity: ${lastActivityText}` : 'No outreach yet'}
@@ -199,9 +196,9 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
         {/* Tile 1: Contacts */}
         <div className="bg-gray-50 rounded-lg p-4">
           <div className="text-3xl font-bold text-gray-900 mb-1">
-            {coverage.total}
+            {contacts.length}
           </div>
-          <div className="text-sm font-medium text-gray-700">Contacts</div>
+          <div className="text-sm font-medium text-gray-700">Contacts Found</div>
         </div>
         
         {/* Tile 2: Outreached */}
@@ -209,50 +206,7 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
           <div className="text-3xl font-bold text-gray-900 mb-1">
             {coverage.outreached}
           </div>
-          <div className="text-sm font-medium text-gray-700 mb-1">Outreached</div>
-          {coverage.outreached > 0 && (
-            <div className="text-xs text-gray-500">
-              {coverage.sent} sent • {coverage.responded} responded • {coverage.meetingScheduled} meeting{coverage.meetingScheduled !== 1 ? 's' : ''}
-            </div>
-          )}
-        </div>
-        
-        {/* Tile 3: Follow-ups */}
-        <div className="bg-gray-50 rounded-lg p-4">
-          <div className="text-3xl font-bold text-gray-900 mb-1">
-            {totalFollowUps}
-          </div>
-          <div className="text-sm font-medium text-gray-700 mb-1">Follow-ups</div>
-          <div className="text-xs text-gray-500">
-            {followUpUrgency.overdue > 0 && (
-              <span className="font-semibold text-red-600">🔴 {followUpUrgency.overdue} overdue</span>
-            )}
-            {followUpUrgency.overdue > 0 && followUpUrgency.dueSoon > 0 && ' • '}
-            {followUpUrgency.dueSoon > 0 && (
-              <span className="text-yellow-600">🟡 {followUpUrgency.dueSoon} due soon</span>
-            )}
-            {followUpUrgency.overdue === 0 && followUpUrgency.dueSoon === 0 && (
-              <span>All on track ✓</span>
-            )}
-          </div>
-        </div>
-        
-        {/* Tile 4: Responses */}
-        <div className="bg-gray-50 rounded-lg p-4">
-          <div className="text-3xl font-bold text-gray-900 mb-1">
-            {totalResponses}
-          </div>
-          <div className="text-sm font-medium text-gray-700 mb-1">Responses</div>
-          <div className="text-xs text-gray-500">
-            {totalResponses} response{totalResponses !== 1 ? 's' : ''} • {responseHealth.notInterested} not interested
-          </div>
-        </div>
-      </div>
-      
-      {/* Bottom Callout Bar */}
-      <div className={`rounded-lg p-4 ${statusColor === 'red' ? 'bg-red-50' : statusColor === 'yellow' ? 'bg-yellow-50' : 'bg-gray-50'}`}>
-        <div className="text-sm font-medium text-gray-700">
-          Next action: <span className="text-gray-900">{recommendedAction}</span>
+          <div className="text-sm font-medium text-gray-700">Outreached</div>
         </div>
       </div>
     </div>

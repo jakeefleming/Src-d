@@ -615,16 +615,16 @@ function CompanyProfile() {
                       <button
                         type="button"
                         onClick={() => updateContactStatus(c.id)}
-                        className={`px-3 py-1 rounded-full text-xs font-semibold transition ${STATUS_COLORS[c.status] || STATUS_COLORS['No Contact']}`}
+                        className={`px-3 py-1 rounded-full text-xs font-semibold transition ${STATUS_COLORS[c.lastOutreached ? 'Reached Out' : c.status] || STATUS_COLORS['No Contact']}`}
                       >
-                        {c.status}
+                        {c.lastOutreached ? 'Reached Out' : c.status}
                       </button>
                       <Button
                         variant="secondary"
                         className="!px-3 !py-1 !text-xs"
                         onClick={() => openReachOut(c.id)}
                       >
-                        {c.status === 'No Contact' ? 'Reach Out' : 'Follow Up'}
+                        {c.lastOutreached ? 'Follow Up' : 'Reach Out'}
                       </Button>
                     </div>
                   </div>

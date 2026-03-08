@@ -651,7 +651,7 @@ export async function startUploadProcessing(req, res, next) {
     // Mark as processing
     await Upload.updateOne(
       { _id: id, user: userId },
-      { $set: { status: 'processing' } }
+      { $set: { status: 'processing', processingResults: [] } }
     );
 
     // Immediately respond so the client is free to navigate/close
@@ -661,7 +661,41 @@ export async function startUploadProcessing(req, res, next) {
     setImmediate(async () => {
       try {
         console.log(`Starting background processing for upload ${id}`);
-        const result = await processCSVWithPython(upload.fileContent || '', {
+        // Ensure base Targets exist immediately (so companies never "go missing" if the worker restarts).
+        // Then update each Target as Python results stream in.
+        const freshUpload = await Upload.findOne({ _id: id, user: userId });
+        const baseUpload = freshUpload || upload;
+
+        try {
+          const existingTargets = await Target.find({ userId, uploadId: id }).limit(1);
+          if (!existingTargets?.length) {
+            const csvContent = baseUpload.fileContent || '';
+            const allCompanies = parseCSV(csvContent);
+            const csvTargets = allCompanies
+              .filter((company) => {
+                const name = (company.name || '').trim();
+                return name && name.toLowerCase() !== 'unknown company';
+              })
+              .map((company) => companyToTarget(company, userId, id));
+
+            // Deduplicate against all existing targets for this user
+            const existingTargetNames = new Set();
+            const existingTargetsByUser = await Target.find({ userId }).select('name').lean();
+            existingTargetsByUser.forEach((t) => existingTargetNames.add(normalizeName(t.name)));
+
+            const newTargets = csvTargets.filter((t) => !existingTargetNames.has(normalizeName(t.name)));
+            if (newTargets.length > 0) {
+              await Target.insertMany(newTargets);
+              console.log(`Created ${newTargets.length} base target(s) for upload ${id} before crawling`);
+            }
+          }
+        } catch (baseErr) {
+          console.warn('Base target creation skipped:', baseErr?.message || baseErr);
+        }
+
+        // Stream updates as each company finishes
+        const streamedResults = [];
+        const result = await processCSVWithPython(baseUpload.fileContent || '', {
           limit: options.limit ?? 250,
           maxPages: options.maxPages ?? 5,
           maxDepth: options.maxDepth ?? 1,
@@ -669,20 +703,87 @@ export async function startUploadProcessing(req, res, next) {
           renderJs: options.renderJs !== false,
           llmMaxTokens: options.llmMaxTokens ?? 800,
           llmContextChars: options.llmContextChars ?? 12000,
+          onResult: async (r) => {
+            try {
+              if (!r || typeof r !== 'object') return;
+              const name = (r.company || r.name || r.company_name || '').toString().trim();
+              if (!name || name.toLowerCase() === 'unknown company') return;
+
+              // Update / upsert target with scraped result.
+              const industry = r.industry || r.sector || 'Uncategorized';
+              const location = r.location || r.city || '';
+              const headcount = r.headcount || r.employees || 0;
+              const website = r.website || r.url || '';
+              const description = r.description || r.summary || r.products || '';
+              const revenue = r.revenue || r.revenue_range || '';
+              const score = r.score || r.fit_score;
+              const ebitda = resolveCompanyEbitda(
+                { headcount, ebitda: '' },
+                r
+              );
+
+              await Target.updateOne(
+                { userId, uploadId: id, name },
+                {
+                  $setOnInsert: {
+                    userId,
+                    uploadId: id,
+                    name,
+                    stage: null,
+                    featured: false,
+                  },
+                  $set: {
+                    industry,
+                    location,
+                    headcount,
+                    website,
+                    description,
+                    revenue,
+                    ebitda,
+                    scrapedData: r,
+                    ...(score != null ? { score: Math.round(Math.max(0, Math.min(100, Number(score)))) } : {}),
+                  },
+                },
+                { upsert: true }
+              );
+
+              streamedResults.push(r);
+
+              // Persist partial results so UploadResults can show something even if the worker is interrupted.
+              await Upload.updateOne(
+                { _id: id, user: userId },
+                { $push: { processingResults: r } }
+              );
+            } catch (streamErr) {
+              console.warn('Stream result persistence failed:', streamErr?.message || streamErr);
+            }
+          },
         });
 
-        const processingResults = Array.isArray(result?.results) ? result.results : [];
-        const updates = {
-          status: 'done',
-          processingResults,
-        };
+        const processingResults = Array.isArray(result?.results) ? result.results : streamedResults;
 
-        // Re-fetch latest upload in case it changed meanwhile
-        const freshUpload = await Upload.findOne({ _id: id, user: userId });
-        const baseUpload = freshUpload || upload;
+        // Mark upload done and store the final results array (overwrites any partial pushes, avoids duplicates).
+        await Upload.updateOne(
+          { _id: id, user: userId },
+          { $set: { status: 'done', processingResults } }
+        );
 
-        // Reuse the same heavy pipeline as updateUpload "done" branch
-        await createTargetsFromCsvAndProcessingResults(userId, id, baseUpload, updates);
+        // Featured targets: mark top 3 (best effort, uses current scores).
+        try {
+          const top = await Target.find({ userId, uploadId: id, stage: null })
+            .sort({ score: -1, createdAt: -1 })
+            .limit(3)
+            .select('_id')
+            .lean();
+          const topIds = top.map((t) => t._id);
+          if (topIds.length > 0) {
+            await Target.updateMany({ userId, uploadId: id }, { $set: { featured: false } });
+            await Target.updateMany({ userId, uploadId: id, _id: { $in: topIds } }, { $set: { featured: true } });
+          }
+        } catch (featErr) {
+          console.warn('Featured targets update skipped:', featErr?.message || featErr);
+        }
+
         console.log(`Background processing complete for upload ${id}`);
       } catch (err) {
         console.error(`Background processing failed for upload ${id}:`, err);
