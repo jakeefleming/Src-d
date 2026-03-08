@@ -1,5 +1,7 @@
 # Src'd
 
+https://srcd-ai.onrender.com/
+
 ![TeamPhoto](https://github.com/user-attachments/assets/ac2a091a-f2b9-4e88-8b07-b31d92c582f2)
 
 By using AI to power company discovery and personalized outreach, Src’d automates the currently tedious and repetitive early stages of deal sourcing for LMM PE firms. Anticipated functionalities include:
@@ -22,25 +24,8 @@ Monorepo with separate frontend and backend apps.
 
 - Backend: Node.js + Express + MongoDB (Mongoose)
   - Routes: `/api/health`, `/api/users`
-  - Models/Controllers: `User` (matches Investor Profile fields)
+  - Models/Controllers
   - CORS + morgan logging; `.env` for config
-
-## Setup
-Currently, do the following steps in the terminal to run the code:
-* Clone the repository
-* cd into the backend folder
-* run 'npm install'
-* run 'node src/server.js'
-* cd into the frontend folder
-* run 'npm install'
-* run 'npm run dev'
-* CMD click on the link that pops up
-
-## Deployment
-
-TBD. High level:
-- Backend: deploy Node/Express to a host (Railway/Render/Fly/Heroku/etc) with `MONGODB_URI` (Atlas) and `CORS_ORIGIN` set.
-- Frontend: build `frontend` with `npm run build` and host static files (Vercel/Netlify/etc) with `VITE_API_URL` pointing to the deployed API.
 
 
 ## Authors
