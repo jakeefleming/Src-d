@@ -7,14 +7,13 @@
 }
 
 .empty-state-icon {
-  @apply mx-auto mb-8 text-blue-500;
+  @apply mx-auto mb-8 text-emerald-500;
 }
 
 .empty-state-title {
-  @apply text-3xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-4;
+  @apply text-3xl font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-4;
 }
 
 .empty-state-description {
   @apply text-gray-700 mb-10 text-lg leading-relaxed;
 }
-

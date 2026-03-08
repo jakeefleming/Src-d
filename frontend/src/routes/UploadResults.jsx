@@ -173,7 +173,7 @@ function UploadResults() {
                     <h2 className="result-company-name">
                       <button
                         onClick={() => navigate(`/company/${companySlug}`)}
-                        className="text-blue-600 hover:text-blue-800 hover:underline font-semibold"
+                        className="text-emerald-600 hover:text-emerald-800 hover:underline font-semibold"
                       >
                         {companyName}
                       </button>
@@ -199,7 +199,7 @@ function UploadResults() {
                         </span>
                       )}
                       {result.industry && (
-                        <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
+                        <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-sm font-medium">
                           {result.industry}
                         </span>
                       )}
@@ -298,7 +298,7 @@ function UploadResults() {
                                   </a>
                                 )}
                                 {contact.linkedin_url && (
-                                  <a href={contact.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-sm text-blue-600 hover:underline">
+                                  <a href={contact.linkedin_url} target="_blank" rel="noopener noreferrer" className="text-sm text-emerald-600 hover:underline">
                                     LinkedIn
                                   </a>
                                 )}

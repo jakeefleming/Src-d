@@ -517,7 +517,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     }
                     setSelectedContactId(newContactId);
                   }}
-                  className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                  className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-3 text-base"
                 >
                   {contacts.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -541,11 +541,11 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     onClick={() => updatePreference('tone', option.value)}
                     className={`p-4 rounded-xl border-2 text-left transition-all ${
                       preferences.tone === option.value
-                        ? 'border-blue-600 bg-blue-50'
+                        ? 'border-emerald-600 bg-emerald-50'
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className={`font-medium ${preferences.tone === option.value ? 'text-blue-700' : 'text-gray-900'}`}>
+                    <div className={`font-medium ${preferences.tone === option.value ? 'text-emerald-700' : 'text-gray-900'}`}>
                       {option.label}
                     </div>
                     <div className="text-xs text-gray-500 mt-1">{option.description}</div>
@@ -567,11 +567,11 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     onClick={() => updatePreference('length', option.value)}
                     className={`p-4 rounded-xl border-2 text-left transition-all ${
                       preferences.length === option.value
-                        ? 'border-blue-600 bg-blue-50'
+                        ? 'border-emerald-600 bg-emerald-50'
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className={`font-medium ${preferences.length === option.value ? 'text-blue-700' : 'text-gray-900'}`}>
+                    <div className={`font-medium ${preferences.length === option.value ? 'text-emerald-700' : 'text-gray-900'}`}>
                       {option.label}
                     </div>
                     <div className="text-xs text-gray-500 mt-1">{option.description}</div>
@@ -593,11 +593,11 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     onClick={() => updatePreference('formality', option.value)}
                     className={`p-4 rounded-xl border-2 text-left transition-all ${
                       preferences.formality === option.value
-                        ? 'border-blue-600 bg-blue-50'
+                        ? 'border-emerald-600 bg-emerald-50'
                         : 'border-gray-200 hover:border-gray-300 bg-white'
                     }`}
                   >
-                    <div className={`font-medium ${preferences.formality === option.value ? 'text-blue-700' : 'text-gray-900'}`}>
+                    <div className={`font-medium ${preferences.formality === option.value ? 'text-emerald-700' : 'text-gray-900'}`}>
                       {option.label}
                     </div>
                     <div className="text-xs text-gray-500 mt-1">{option.description}</div>
@@ -616,7 +616,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                 onChange={(e) => updatePreference('customInstructions', e.target.value)}
                 placeholder="E.g., 'Mention our recent acquisition of XYZ' or 'Focus on their sustainability initiatives'"
                 rows={3}
-                className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-3 text-base"
               />
             </div>
 
@@ -637,7 +637,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                         type="date"
                         value={slot.date}
                         onChange={(e) => updateAvailabilitySlot(index, 'date', e.target.value)}
-                        className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-3 py-2 text-sm"
+                        className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-3 py-2 text-sm"
                       />
                     </div>
                     <div>
@@ -646,7 +646,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                         type="time"
                         value={slot.startTime}
                         onChange={(e) => updateAvailabilitySlot(index, 'startTime', e.target.value)}
-                        className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-3 py-2 text-sm"
+                        className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-3 py-2 text-sm"
                       />
                     </div>
                     <div>
@@ -655,7 +655,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                         type="time"
                         value={slot.endTime}
                         onChange={(e) => updateAvailabilitySlot(index, 'endTime', e.target.value)}
-                        className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-3 py-2 text-sm"
+                        className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-3 py-2 text-sm"
                       />
                     </div>
                   </div>
@@ -700,7 +700,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     <button
                       type="button"
                       onClick={() => setCustomPrompt(generatedPromptPreview)}
-                      className="text-xs text-blue-600 hover:text-blue-700"
+                      className="text-xs text-emerald-600 hover:text-emerald-700"
                     >
                       Reset to default
                     </button>
@@ -709,7 +709,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                     value={customPrompt}
                     onChange={(e) => setCustomPrompt(e.target.value)}
                     rows={10}
-                    className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-sm font-mono bg-gray-50"
+                    className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-3 text-sm font-mono bg-gray-50"
                     placeholder="Enter your custom prompt..."
                   />
                   <p className="text-xs text-gray-500 mt-2">
@@ -747,7 +747,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                       type="email"
                       value={manualEmail}
                       onChange={(e) => setManualEmail(e.target.value)}
-                      className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                      className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-3 text-base"
                       placeholder="Enter recipient email address"
                       required
                     />
@@ -771,7 +771,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                           saveDraftToServer(selectedContactId, e.target.value, body);
                         }
                       }}
-                      className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                      className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-3 text-base"
                       placeholder="Subject line"
                     />
                   </div>
@@ -789,14 +789,14 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                         }
                       }}
                       rows={12}
-                      className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-3 text-base"
+                      className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-3 text-base"
                       placeholder="Email body"
                     />
                   </div>
 
                   {/* Send Email Confirmation Dialog */}
                   {showSendEmailDialog && (
-                    <div className="border border-blue-200 rounded-lg p-4 bg-blue-50 mb-4">
+                    <div className="border border-emerald-200 rounded-lg p-4 bg-emerald-50 mb-4">
                       <h5 className="font-semibold text-gray-900 mb-2">Confirm Send Email</h5>
                       <div className="text-sm text-gray-700 mb-4 space-y-1">
                         <p><span className="font-medium">To:</span> {manualEmail}</p>
@@ -834,7 +834,7 @@ ${preferences.customInstructions ? `\nAdditional instructions: ${preferences.cus
                           type="datetime-local"
                           value={sentAt}
                           onChange={(e) => setSentAt(e.target.value)}
-                          className="w-full rounded-lg border border-gray-200 focus:border-blue-600 focus:ring-blue-600 px-4 py-2 text-base"
+                          className="w-full rounded-lg border border-gray-200 focus:border-emerald-600 focus:ring-emerald-600 px-4 py-2 text-base"
                           required
                         />
                         <p className="text-xs text-gray-500 mt-1">

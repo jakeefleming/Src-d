@@ -9,7 +9,7 @@
 .login-form {
   background: white;
   border-radius: 1rem;
-  box-shadow: 0 2px 32px rgba(60, 72, 202, 0.07);
+  box-shadow: 0 2px 32px rgba(5, 150, 105, 0.07);
   padding: 2.5rem 2.5rem 2rem 2.5rem;
   min-width: 320px;
   display: flex;
@@ -34,11 +34,11 @@
 }
 
 .login-form input:focus {
-  border-color: #4f46e5;
+  border-color: #059669;
 }
 
 .login-btn {
-  background-color: #2563eb;
+  background-color: #059669;
   color: #fff;
   padding: 0.75rem;
   border: none;
@@ -51,5 +51,5 @@
 }
 
 .login-btn:hover {
-  background-color: #1e40af;
+  background-color: #047857;
 }
