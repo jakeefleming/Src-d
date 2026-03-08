@@ -196,9 +196,9 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
         {/* Tile 1: Contacts */}
         <div className="bg-gray-50 rounded-lg p-4">
           <div className="text-3xl font-bold text-gray-900 mb-1">
-            {coverage.total}
+            {contacts.length}
           </div>
-          <div className="text-sm font-medium text-gray-700">Contacts</div>
+          <div className="text-sm font-medium text-gray-700">Contacts Found</div>
         </div>
         
         {/* Tile 2: Outreached */}
@@ -206,12 +206,7 @@ export default function OutreachSummaryCard({ contacts = [], outreachData = null
           <div className="text-3xl font-bold text-gray-900 mb-1">
             {coverage.outreached}
           </div>
-          <div className="text-sm font-medium text-gray-700 mb-1">Outreached</div>
-          {coverage.outreached > 0 && (
-            <div className="text-xs text-gray-500">
-              {coverage.sent} sent • {coverage.responded} responded • {coverage.meetingScheduled} meeting{coverage.meetingScheduled !== 1 ? 's' : ''}
-            </div>
-          )}
+          <div className="text-sm font-medium text-gray-700">Outreached</div>
         </div>
       </div>
     </div>
