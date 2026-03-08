@@ -293,15 +293,24 @@ function CompanyProfile() {
     : Array.isArray(scraped.highlights)
       ? scraped.highlights
       : [];
-  // Extract headcount as a number for EBITDA calculation
+  // Extract headcount as a number for EBITDA calculation; use max(estimated employees, contacts found)
   const headcountValue = target.headcount || scraped.headcount || scraped.employees || scraped.estimated_num_employees || null;
   const headcountNum = typeof headcountValue === 'number' ? headcountValue : 
                        (typeof headcountValue === 'string' && headcountValue.trim() ? 
                         parseInt(headcountValue.replace(/[^0-9]/g, ''), 10) : null);
+  const contactsCount = (() => {
+    const raw = scraped.Apollo_Contacts;
+    if (!raw) return 0;
+    try {
+      const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      return Array.isArray(arr) ? arr.length : 0;
+    } catch { return 0; }
+  })();
+  const effectiveHeadcount = Math.max(headcountNum || 0, contactsCount);
   
   // Use manual override if user set it, else AI-estimated when available, else localStorage default
   const effectiveEbitdaPerEmployee = useManualOverride ? ebitdaPerEmployee : (dynamicEbitdaPerEmployee ?? ebitdaPerEmployee);
-  const ebitdaEstimate = headcountNum && headcountNum > 0 ? headcountNum * effectiveEbitdaPerEmployee : null;
+  const ebitdaEstimate = effectiveHeadcount > 0 ? effectiveHeadcount * effectiveEbitdaPerEmployee : null;
 
   const company = {
     name: target.name,
@@ -311,7 +320,7 @@ function CompanyProfile() {
     website: target.website || scraped.website || scraped.url || '',
     revenue: target.revenue || scraped.revenue || scraped.revenue_range || '',
     headcount: headcountValue,
-    headcountNum: headcountNum,
+    headcountNum: effectiveHeadcount,
     ebitdaEstimate: ebitdaEstimate,
     effectiveEbitdaPerEmployee,
     useDynamicEbitda: !useManualOverride && dynamicEbitdaPerEmployee != null,
