@@ -1,5 +1,5 @@
 .upload-results-page {
-  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50;
+  @apply min-h-screen bg-gradient-to-br from-gray-50 via-slate-50 to-stone-50;
 }
 
 .upload-results-main {
@@ -15,7 +15,7 @@
 }
 
 .upload-results-title {
-  @apply text-3xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-2;
+  @apply text-3xl font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-2;
 }
 
 .upload-results-subtitle {
@@ -49,7 +49,7 @@
 }
 
 .result-url {
-  @apply text-blue-600 hover:text-blue-800 text-sm break-all;
+  @apply text-emerald-600 hover:text-emerald-800 text-sm break-all;
 }
 
 .result-content {
@@ -95,4 +95,3 @@
 .result-sources {
   @apply text-xs text-gray-500;
 }
-

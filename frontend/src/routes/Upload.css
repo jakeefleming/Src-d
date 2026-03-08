@@ -1,9 +1,9 @@
 .upload-page {
-  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50;
+  @apply min-h-screen bg-gradient-to-br from-gray-50 via-slate-50 to-stone-50;
   background-image: 
-    radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.08) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.08) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.08) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, rgba(5, 150, 105, 0.05) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(13, 148, 136, 0.05) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(5, 150, 105, 0.04) 0px, transparent 50%);
 }
 
 .upload-main {
@@ -15,7 +15,7 @@
 }
 
 .upload-title {
-  @apply text-4xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-3;
+  @apply text-4xl font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-3;
 }
 
 .upload-subtitle {
@@ -35,7 +35,7 @@
 }
 
 .upload-input {
-  @apply block w-full text-sm text-gray-500 file:mr-4 file:py-4 file:px-8 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-gradient-to-r file:from-blue-600 file:to-purple-600 file:text-white hover:file:from-blue-700 hover:file:to-purple-700 file:cursor-pointer transition-all file:shadow-lg;
+  @apply block w-full text-sm text-gray-500 file:mr-4 file:py-4 file:px-8 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-gradient-to-r file:from-emerald-600 file:to-teal-600 file:text-white hover:file:from-emerald-700 hover:file:to-teal-700 file:cursor-pointer transition-all file:shadow-lg;
 }
 
 .upload-file-preview {
@@ -51,7 +51,7 @@
 }
 
 .upload-processing {
-  @apply mt-3 p-6 bg-gradient-to-br from-blue-50 to-indigo-50 border-2 border-blue-300 rounded-xl shadow-sm;
+  @apply mt-3 p-6 bg-gradient-to-br from-emerald-50 to-teal-50 border-2 border-emerald-300 rounded-xl shadow-sm;
 }
 
 .upload-progress-container {
@@ -63,21 +63,21 @@
 }
 
 .upload-progress-title {
-  @apply text-sm font-semibold text-blue-900;
+  @apply text-sm font-semibold text-emerald-900;
 }
 
 .upload-progress-percent {
-  @apply text-lg font-bold text-blue-700;
+  @apply text-lg font-bold text-emerald-700;
 }
 
 .upload-progress-bar-container {
-  @apply w-full h-3 bg-blue-100 rounded-full overflow-hidden shadow-inner;
+  @apply w-full h-3 bg-emerald-100 rounded-full overflow-hidden shadow-inner;
 }
 
 .upload-progress-bar {
   @apply h-full rounded-full transition-all duration-300 ease-out relative overflow-hidden;
-  background: linear-gradient(90deg, #3b82f6 0%, #6366f1 50%, #8b5cf6 100%);
-  box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+  background: linear-gradient(90deg, #059669 0%, #0d9488 50%, #14b8a6 100%);
+  box-shadow: 0 0 10px rgba(5, 150, 105, 0.5);
 }
 
 .upload-progress-bar::after {
@@ -106,7 +106,7 @@
 }
 
 .upload-processing-note {
-  @apply text-xs text-blue-600 mt-3 font-normal italic;
+  @apply text-xs text-emerald-600 mt-3 font-normal italic;
 }
 
 .upload-success {

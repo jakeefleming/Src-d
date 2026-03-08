@@ -106,7 +106,7 @@ function Landing() {
               <div className="w-full border-t border-gray-300"></div>
             </div>
             <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50 text-gray-500">Or</span>
+              <span className="px-2 bg-gradient-to-br from-gray-50 via-slate-50 to-stone-50 text-gray-500">Or</span>
             </div>
           </div>
 

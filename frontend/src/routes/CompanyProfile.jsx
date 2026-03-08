@@ -18,7 +18,7 @@ const STAGES = [
 const CONTACT_STATUS = ['No Contact', 'Reached Out', 'In Contact'];
 const STATUS_COLORS = {
   'No Contact': 'bg-gray-100 text-gray-700',
-  'Reached Out': 'bg-blue-100 text-blue-800',
+  'Reached Out': 'bg-emerald-100 text-emerald-800',
   'In Contact': 'bg-green-100 text-green-800',
 };
 
@@ -347,7 +347,7 @@ function CompanyProfile() {
               <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">{company.name}</h1>
               <div className="flex flex-wrap items-center gap-2 mt-1">
                 {company.industry && company.industry !== 'Uncategorized' && (
-                  <span className="px-3 py-1 bg-blue-100 text-blue-800 rounded-full text-sm font-medium">
+                  <span className="px-3 py-1 bg-emerald-100 text-emerald-800 rounded-full text-sm font-medium">
                     {company.industry}
                   </span>
                 )}
@@ -367,7 +367,7 @@ function CompanyProfile() {
                   value={target.stage}
                   onChange={(e) => handleStageChange(e.target.value)}
                   disabled={updating}
-                  className="w-full sm:w-64 rounded-lg border-gray-300 focus:border-blue-600 focus:ring-blue-600 text-base px-4 py-3 font-medium disabled:opacity-50"
+                  className="w-full sm:w-64 rounded-lg border-gray-300 focus:border-emerald-600 focus:ring-emerald-600 text-base px-4 py-3 font-medium disabled:opacity-50"
                 >
                   {STAGES.map((s) => (
                     <option key={s.value} value={s.value}>
@@ -452,7 +452,7 @@ function CompanyProfile() {
                       localStorage.setItem('ebitdaPerEmployee', '200000');
                     }
                   }}
-                  className="w-40 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-1.5 text-sm"
+                  className="w-40 rounded-lg border-gray-300 focus:border-emerald-500 focus:ring-emerald-500 px-3 py-1.5 text-sm"
                   placeholder="200,000"
                 />
                 <button
@@ -460,7 +460,7 @@ function CompanyProfile() {
                     setEbitdaPerEmployee(200000);
                     localStorage.setItem('ebitdaPerEmployee', '200000');
                   }}
-                  className="text-xs text-blue-600 hover:text-blue-800 underline"
+                  className="text-xs text-emerald-600 hover:text-emerald-800 underline"
                 >
                   Reset to $200K
                 </button>
@@ -489,7 +489,7 @@ function CompanyProfile() {
                     href={company.website.startsWith('http') ? company.website : `https://${company.website}`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-blue-600 hover:underline"
+                    className="text-emerald-600 hover:underline"
                   >
                     {company.website}
                   </a>
@@ -590,7 +590,7 @@ function CompanyProfile() {
                       <div>
                         <div className="font-medium text-gray-900">{c.name}</div>
                         <div className="text-sm text-gray-600">{c.title}</div>
-                        <div className="text-sm text-blue-600 hover:underline cursor-pointer">
+                        <div className="text-sm text-emerald-600 hover:underline cursor-pointer">
                           {c.email}
                         </div>
                         {c.linkedinUrl && (
@@ -600,7 +600,7 @@ function CompanyProfile() {
                               href={c.linkedinUrl}
                               target="_blank"
                               rel="noreferrer noopener"
-                              className="text-blue-600 hover:underline cursor-pointer"
+                              className="text-emerald-600 hover:underline cursor-pointer"
                             >
                               View profile
                             </a>
@@ -640,7 +640,7 @@ function CompanyProfile() {
                           ),
                         )
                       }
-                      className="w-full rounded-lg border border-gray-200 focus:border-blue-500 focus:ring-blue-500 text-sm px-3 py-2 bg-white"
+                      className="w-full rounded-lg border border-gray-200 focus:border-emerald-500 focus:ring-emerald-500 text-sm px-3 py-2 bg-white"
                       rows={2}
                       placeholder="Add notes about recent conversations, follow-ups, or next steps."
                     />

@@ -182,7 +182,7 @@ function DealTracker() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by company or stage..."
-              className="w-full sm:w-72 rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500 px-3 py-2"
+              className="w-full sm:w-72 rounded-lg border-gray-300 focus:border-emerald-500 focus:ring-emerald-500 px-3 py-2"
             />
           </div>
         </div>
@@ -202,7 +202,7 @@ function DealTracker() {
         {!loading && pipelineTargets.length === 0 && (
           <div className="text-center py-12">
             <p className="text-gray-500 mb-4">No targets in your pipeline yet.</p>
-            <p className="text-sm text-gray-400">Go to <Link to="/targets" className="text-blue-600 hover:underline">Top Targets</Link> to select companies for outreach.</p>
+            <p className="text-sm text-gray-400">Go to <Link to="/targets" className="text-emerald-600 hover:underline">Top Targets</Link> to select companies for outreach.</p>
           </div>
         )}
 

@@ -1,9 +1,9 @@
 .investor-profile-page {
-  @apply min-h-screen bg-gradient-to-br from-blue-50 via-purple-50 to-pink-50;
+  @apply min-h-screen bg-gradient-to-br from-gray-50 via-slate-50 to-stone-50;
   background-image: 
-    radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.08) 0px, transparent 50%),
-    radial-gradient(at 100% 0%, rgba(139, 92, 246, 0.08) 0px, transparent 50%),
-    radial-gradient(at 100% 100%, rgba(236, 72, 153, 0.08) 0px, transparent 50%);
+    radial-gradient(at 0% 0%, rgba(5, 150, 105, 0.05) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(13, 148, 136, 0.05) 0px, transparent 50%),
+    radial-gradient(at 100% 100%, rgba(5, 150, 105, 0.04) 0px, transparent 50%);
 }
 
 .investor-profile-main {
@@ -19,7 +19,7 @@
 }
 
 .profile-hero-title {
-  @apply text-5xl font-extrabold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-4;
+  @apply text-5xl font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-4;
 }
 
 .profile-hero-subtitle {
@@ -43,7 +43,7 @@
 }
 
 .section-title {
-  @apply text-2xl font-bold bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent mb-8 pb-6 border-b-2 border-purple-200;
+  @apply text-2xl font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent mb-8 pb-6 border-b-2 border-emerald-200;
 }
 
 .form-group {
@@ -56,14 +56,14 @@
 
 .form-input,
 .form-textarea {
-  @apply w-full px-5 py-4 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent text-gray-900 placeholder-gray-400 transition-all;
+  @apply w-full px-5 py-4 border-2 border-gray-200 rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-transparent text-gray-900 placeholder-gray-400 transition-all;
   background: linear-gradient(white, white) padding-box,
-              linear-gradient(to right, rgba(59, 130, 246, 0.1), rgba(139, 92, 246, 0.1)) border-box;
+              linear-gradient(to right, rgba(5, 150, 105, 0.08), rgba(13, 148, 136, 0.08)) border-box;
 }
 
 .form-input:focus,
 .form-textarea:focus {
-  @apply outline-none border-blue-300;
+  @apply outline-none border-emerald-300;
 }
 
 .form-input:disabled {
@@ -111,7 +111,7 @@
 }
 
 .dynamic-item {
-  @apply flex items-center justify-between px-4 py-3 bg-gradient-to-r from-blue-50 to-purple-50 rounded-lg border-2 border-purple-200;
+  @apply flex items-center justify-between px-4 py-3 bg-gradient-to-r from-emerald-50 to-teal-50 rounded-lg border-2 border-emerald-200;
 }
 
 .dynamic-item-text {
@@ -149,5 +149,5 @@
 }
 
 .btn-save {
-  @apply bg-gradient-to-r from-blue-600 to-purple-600 text-white hover:from-blue-700 hover:to-purple-700 focus:ring-blue-500;
+  @apply bg-gradient-to-r from-emerald-600 to-teal-600 text-white hover:from-emerald-700 hover:to-teal-700 focus:ring-emerald-500;
 }

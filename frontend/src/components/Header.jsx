@@ -17,11 +17,11 @@ function Header() {
   };
 
   return (
-    <header className="header shadow-lg border-b-2 border-gradient-to-r from-blue-500 to-purple-500">
+    <header className="header shadow-lg border-b border-gray-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-20">
           <div className="flex items-center space-x-12">
-            <Link to="/" className="text-3xl font-extrabold bg-gradient-to-r from-blue-600 via-purple-600 to-pink-600 bg-clip-text text-transparent hover:scale-105 transition-transform">
+            <Link to="/" className="text-3xl font-extrabold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent hover:scale-105 transition-transform">
               Src'd
             </Link>
             <nav className="flex space-x-8">
@@ -29,8 +29,8 @@ function Header() {
                 to="/"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/') 
-                    ? 'text-blue-600 header-link-active' 
-                    : 'text-gray-700 hover:text-blue-600'
+                    ? 'text-emerald-600 header-link-active' 
+                    : 'text-gray-700 hover:text-emerald-600'
                 }`}
               >
                 Dashboard
@@ -39,8 +39,8 @@ function Header() {
                 to="/targets"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/targets') 
-                    ? 'text-blue-600 header-link-active' 
-                    : 'text-gray-700 hover:text-blue-600'
+                    ? 'text-emerald-600 header-link-active' 
+                    : 'text-gray-700 hover:text-emerald-600'
                 }`}
               >
                 Top Targets
@@ -49,8 +49,8 @@ function Header() {
                 to="/deal-tracker"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/deal-tracker') 
-                    ? 'text-blue-600 header-link-active' 
-                    : 'text-gray-700 hover:text-blue-600'
+                    ? 'text-emerald-600 header-link-active' 
+                    : 'text-gray-700 hover:text-emerald-600'
                 }`}
               >
                 Deal Tracker
@@ -59,8 +59,8 @@ function Header() {
                 to="/uploads"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/uploads') 
-                    ? 'text-blue-600 header-link-active' 
-                    : 'text-gray-700 hover:text-blue-600'
+                    ? 'text-emerald-600 header-link-active' 
+                    : 'text-gray-700 hover:text-emerald-600'
                 }`}
               >
                 Uploads
@@ -69,8 +69,8 @@ function Header() {
                 to="/investor-profile"
                 className={`header-link text-sm font-semibold transition-colors ${
                   isActive('/investor-profile') 
-                    ? 'text-blue-600 header-link-active' 
-                    : 'text-gray-700 hover:text-blue-600'
+                    ? 'text-emerald-600 header-link-active' 
+                    : 'text-gray-700 hover:text-emerald-600'
                 }`}
               >
                 Investor Profile

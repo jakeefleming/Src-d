@@ -68,7 +68,7 @@ function Carousel({ items }) {
     <div className="relative">
       <Link 
         to={`/company/${(current.name || '').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/(^-|-$)/g,'')}`}
-        className="block relative bg-gradient-to-br from-blue-50 to-purple-50 rounded-xl shadow-md p-8 text-center transition-all duration-300 hover:shadow-lg hover:scale-[1.01]"
+        className="block relative bg-gradient-to-br from-slate-50 to-gray-50 rounded-xl shadow-md p-8 text-center transition-all duration-300 hover:shadow-lg hover:scale-[1.01]"
       >
         <h2 className="text-2xl font-semibold mb-2 text-gray-900">{current.name || 'Unknown'}</h2>
         <div className="flex items-center justify-center gap-2 flex-wrap mb-3">
@@ -82,7 +82,7 @@ function Carousel({ items }) {
         {current.description && (
           <p className="mt-4 text-gray-700 text-sm leading-relaxed max-w-2xl mx-auto">{current.description}</p>
         )}
-        <div className="mt-6 text-sm text-blue-600 font-medium">
+        <div className="mt-6 text-sm text-emerald-600 font-medium">
           View Company Profile →
         </div>
       </Link>
@@ -98,7 +98,7 @@ function Carousel({ items }) {
       {/* Dots */}
       <div className="flex justify-center gap-2 mt-4">
         {items.map((_, i) => (
-          <button key={i} onClick={() => goTo(i)} aria-label={`Go to slide ${i+1}`} className={`h-2.5 w-2.5 rounded-full transition ${i === index ? 'bg-blue-600' : 'bg-blue-200 hover:bg-blue-300'}`} />
+          <button key={i} onClick={() => goTo(i)} aria-label={`Go to slide ${i+1}`} className={`h-2.5 w-2.5 rounded-full transition ${i === index ? 'bg-emerald-600' : 'bg-emerald-200 hover:bg-emerald-300'}`} />
         ))}
       </div>
     </div>
@@ -269,7 +269,7 @@ function Targets() {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Industry</label>
-              <select value={industry} onChange={(e)=>setIndustry(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500">
+              <select value={industry} onChange={(e)=>setIndustry(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-emerald-500 focus:ring-emerald-500">
                 {industries.map((opt) => (
                   <option key={opt} value={opt}>{opt}</option>
                 ))}
@@ -277,7 +277,7 @@ function Targets() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Geography</label>
-              <select value={geo} onChange={(e)=>setGeo(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500">
+              <select value={geo} onChange={(e)=>setGeo(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-emerald-500 focus:ring-emerald-500">
                 {geos.map((opt) => (
                   <option key={opt} value={opt}>{opt}</option>
                 ))}
@@ -285,7 +285,7 @@ function Targets() {
             </div>
             <div>
               <label className="block text-sm font-medium text-gray-700 mb-1">Sort by</label>
-              <select value={sortBy} onChange={(e)=>setSortBy(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-blue-500 focus:ring-blue-500">
+              <select value={sortBy} onChange={(e)=>setSortBy(e.target.value)} className="w-full rounded-lg border-gray-300 focus:border-emerald-500 focus:ring-emerald-500">
                 <option>Fit Score</option>
                 <option>Industry</option>
                 <option>Geography</option>
