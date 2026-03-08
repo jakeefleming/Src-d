@@ -227,22 +227,26 @@ function UploadResults() {
                           const headcountNum = typeof headcount === 'number' ? headcount : 
                                              (typeof headcount === 'string' && headcount.trim() ? 
                                               parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
-                          if (headcountNum && headcountNum > 0) {
+                          const rawContacts = result.Apollo_Contacts;
+                          const apolloContacts = Array.isArray(rawContacts) ? rawContacts : parseApolloContacts(rawContacts);
+                          const contactsCount = Array.isArray(apolloContacts) ? apolloContacts.length : 0;
+                          const effectiveHeadcount = Math.max(headcountNum || 0, contactsCount);
+                          if (effectiveHeadcount > 0) {
                             const key = ebitdaCacheKey(result.industry || result.sector, result.description || result.summary || result.products);
                             const perEmp = ebitdaMap[key] ?? ebitdaPerEmployee;
-                            const ebitda = headcountNum * perEmp;
+                            const ebitda = effectiveHeadcount * perEmp;
                             return (
                               <>
                                 <div>
                                   <label className="text-sm font-medium text-gray-600">Estimated Employees</label>
-                                  <p className="mt-1 text-gray-900">{headcountNum.toLocaleString()}</p>
+                                  <p className="mt-1 text-gray-900">{effectiveHeadcount.toLocaleString()}</p>
                                 </div>
                                 <div>
                                   <label className="text-sm font-medium text-gray-600">Estimated EBITDA</label>
                                   <p className="mt-1 text-gray-900 font-semibold">
                                     ${(ebitda / 1000000).toFixed(1)}M
                                     <span className="text-xs font-normal text-gray-500 ml-2">
-                                      ({headcountNum.toLocaleString()} × ${(perEmp / 1000).toFixed(0)}K
+                                      ({effectiveHeadcount.toLocaleString()} × ${(perEmp / 1000).toFixed(0)}K
                                       {ebitdaMap[key] != null ? ' AI-est.' : ''})
                                     </span>
                                   </p>

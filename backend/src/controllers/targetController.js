@@ -88,6 +88,18 @@ function estimateEbitdaFromHeadcount(headcountValue) {
   return ebitdaMillions.toFixed(2).replace(/\.?0+$/, '');
 }
 
+function getContactsCount(scraped) {
+  if (!scraped) return 0;
+  const raw = scraped.Apollo_Contacts;
+  if (!raw) return 0;
+  try {
+    const arr = typeof raw === 'string' ? JSON.parse(raw) : raw;
+    return Array.isArray(arr) ? arr.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 function resolveCompanyEbitda(target, scraped = {}) {
   const explicit = firstNonEmpty(
     target?.ebitda,
@@ -96,9 +108,15 @@ function resolveCompanyEbitda(target, scraped = {}) {
     target?.['EBITDA ($M)']
   );
   if (explicit) return explicit;
-  return estimateEbitdaFromHeadcount(
+  const estimatedEmployees = toNumber(
     target?.headcount ?? scraped?.headcount ?? scraped?.employees ?? scraped?.estimated_num_employees
   );
+  const contactsCount = getContactsCount(scraped);
+  const effectiveHeadcount = Math.max(
+    Number.isFinite(estimatedEmployees) ? estimatedEmployees : 0,
+    contactsCount || 0
+  );
+  return estimateEbitdaFromHeadcount(effectiveHeadcount);
 }
 
 function resolveCompanyCountry(target, scraped = {}) {

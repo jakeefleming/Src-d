@@ -338,10 +338,19 @@ function Targets() {
                     {(() => {
                       const headcount = company.headcount || company.scrapedData?.headcount || company.scrapedData?.employees || company.scrapedData?.estimated_num_employees;
                       const headcountNum = typeof headcount === 'number' ? headcount : (typeof headcount === 'string' && headcount.trim() ? parseInt(headcount.replace(/[^0-9]/g, ''), 10) : null);
+                      const rawContacts = company.scrapedData?.Apollo_Contacts;
+                      const contactsCount = (() => {
+                        if (!rawContacts) return 0;
+                        try {
+                          const arr = typeof rawContacts === 'string' ? JSON.parse(rawContacts) : rawContacts;
+                          return Array.isArray(arr) ? arr.length : 0;
+                        } catch { return 0; }
+                      })();
+                      const effectiveHeadcount = Math.max(headcountNum || 0, contactsCount);
                       const key = ebitdaCacheKey(company.industry || company.scrapedData?.industry || company.scrapedData?.sector, company.description || company.scrapedData?.description || company.scrapedData?.summary);
                       const perEmp = ebitdaMap[key] ?? ebitdaPerEmployee;
-                      const employeesDisplay = headcountNum != null && headcountNum > 0 ? headcountNum.toLocaleString() : 'NA';
-                      const ebitdaDisplay = headcountNum != null && headcountNum > 0 ? `$${(headcountNum * perEmp / 1000000).toFixed(1)}M` : 'NA';
+                      const employeesDisplay = effectiveHeadcount > 0 ? effectiveHeadcount.toLocaleString() : 'NA';
+                      const ebitdaDisplay = effectiveHeadcount > 0 ? `$${(effectiveHeadcount * perEmp / 1000000).toFixed(1)}M` : 'NA';
                       return (
                         <>
                           <p className="text-gray-600">
@@ -349,7 +358,7 @@ function Targets() {
                           </p>
                           <p className="text-gray-900 font-semibold">
                             <span className="font-medium">Est. EBITDA:</span> {ebitdaDisplay}
-                            {headcountNum != null && headcountNum > 0 && ebitdaMap[key] != null && <span className="text-xs font-normal text-gray-500 ml-1">(AI-est.)</span>}
+                            {effectiveHeadcount > 0 && ebitdaMap[key] != null && <span className="text-xs font-normal text-gray-500 ml-1">(AI-est.)</span>}
                           </p>
                         </>
                       );
