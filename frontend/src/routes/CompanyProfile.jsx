@@ -44,29 +44,12 @@ function CompanyProfile() {
   const [isReachOutOpen, setIsReachOutOpen] = useState(false);
   const [activeContactId, setActiveContactId] = useState('');
   
-  // EBITDA per employee: manual override (localStorage) and AI-estimated for this company's industry
-  const [ebitdaPerEmployee, setEbitdaPerEmployee] = useState(() => {
+  // EBITDA per employee: localStorage default and AI-estimated for this company's industry (no override on this page)
+  const [ebitdaPerEmployee] = useState(() => {
     const saved = localStorage.getItem('ebitdaPerEmployee');
     return saved ? parseFloat(saved) : 200000;
   });
   const [dynamicEbitdaPerEmployee, setDynamicEbitdaPerEmployee] = useState(null); // null = loading or none, number = from API
-  const [useManualOverride, setUseManualOverride] = useState(false); // when true, use ebitdaPerEmployee instead of dynamic
-
-  // Update when localStorage changes (from Targets page)
-  useEffect(() => {
-    const handleStorageChange = () => {
-      const saved = localStorage.getItem('ebitdaPerEmployee');
-      if (saved) {
-        setEbitdaPerEmployee(parseFloat(saved));
-      }
-    };
-    window.addEventListener('storage', handleStorageChange);
-    const saved = localStorage.getItem('ebitdaPerEmployee');
-    if (saved) {
-      setEbitdaPerEmployee(parseFloat(saved));
-    }
-    return () => window.removeEventListener('storage', handleStorageChange);
-  }, []);
 
   // Fetch AI-estimated EBITDA per employee for this company's industry/description
   useEffect(() => {
@@ -74,7 +57,6 @@ function CompanyProfile() {
       setDynamicEbitdaPerEmployee(null);
       return;
     }
-    setUseManualOverride(false);
     const industry = target.industry || target.scrapedData?.industry || target.scrapedData?.sector || '';
     const description = target.description || target.scrapedData?.description || target.scrapedData?.summary || target.scrapedData?.products || '';
     setDynamicEbitdaPerEmployee(null);
@@ -308,8 +290,8 @@ function CompanyProfile() {
   })();
   const effectiveHeadcount = Math.max(headcountNum || 0, contactsCount);
   
-  // Use manual override if user set it, else AI-estimated when available, else localStorage default
-  const effectiveEbitdaPerEmployee = useManualOverride ? ebitdaPerEmployee : (dynamicEbitdaPerEmployee ?? ebitdaPerEmployee);
+  // Use AI-estimated when available, else localStorage default
+  const effectiveEbitdaPerEmployee = dynamicEbitdaPerEmployee ?? ebitdaPerEmployee;
   const ebitdaEstimate = effectiveHeadcount > 0 ? effectiveHeadcount * effectiveEbitdaPerEmployee : null;
 
   const company = {
@@ -323,7 +305,7 @@ function CompanyProfile() {
     headcountNum: effectiveHeadcount,
     ebitdaEstimate: ebitdaEstimate,
     effectiveEbitdaPerEmployee,
-    useDynamicEbitda: !useManualOverride && dynamicEbitdaPerEmployee != null,
+    useDynamicEbitda: dynamicEbitdaPerEmployee != null,
     keyHighlights,
     scrapedData: target.scrapedData || null,
   };
@@ -418,65 +400,6 @@ function CompanyProfile() {
             </div>
           </div>
         </div>
-
-        {/* EBITDA Per Employee: AI-estimated for industry + optional override */}
-        {company.headcountNum && company.headcountNum > 0 && (
-          <div className="bg-white rounded-xl shadow p-4 sm:p-6 mb-6">
-            <div className="flex flex-wrap items-center gap-4">
-              <label className="text-sm font-medium text-gray-700 whitespace-nowrap">
-                EBITDA per Employee:
-              </label>
-              {company.useDynamicEbitda ? (
-                <span className="text-sm text-gray-700">
-                  <span className="font-medium">${(company.effectiveEbitdaPerEmployee / 1000).toFixed(0)}K</span>
-                  <span className="text-gray-500 ml-1">(AI-estimated for this industry)</span>
-                </span>
-              ) : (
-                <span className="text-sm text-gray-500">Loading estimate…</span>
-              )}
-              <span className="text-gray-400">|</span>
-              <label className="text-sm text-gray-600">Override:</label>
-              <div className="flex items-center gap-2">
-                <span className="text-gray-600">$</span>
-                <input
-                  type="text"
-                  value={ebitdaPerEmployee.toLocaleString()}
-                  onChange={(e) => {
-                    setUseManualOverride(true);
-                    const cleaned = e.target.value.replace(/,/g, '');
-                    const val = parseFloat(cleaned);
-                    if (!isNaN(val) && val >= 0) {
-                      setEbitdaPerEmployee(val);
-                      localStorage.setItem('ebitdaPerEmployee', val.toString());
-                    } else if (cleaned === '' || cleaned === '-') {
-                      setEbitdaPerEmployee(0);
-                      localStorage.setItem('ebitdaPerEmployee', '0');
-                    }
-                  }}
-                  onBlur={(e) => {
-                    const cleaned = e.target.value.replace(/,/g, '');
-                    const val = parseFloat(cleaned);
-                    if (isNaN(val) || val < 0) {
-                      setEbitdaPerEmployee(200000);
-                      localStorage.setItem('ebitdaPerEmployee', '200000');
-                    }
-                  }}
-                  className="w-40 rounded-lg border-gray-300 focus:border-emerald-500 focus:ring-emerald-500 px-3 py-1.5 text-sm"
-                  placeholder="200,000"
-                />
-                <button
-                  onClick={() => {
-                    setEbitdaPerEmployee(200000);
-                    localStorage.setItem('ebitdaPerEmployee', '200000');
-                  }}
-                  className="text-xs text-emerald-600 hover:text-emerald-800 underline"
-                >
-                  Reset to $200K
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* Company Details Section */}
         <div className="bg-white rounded-xl shadow p-6 mb-6">
