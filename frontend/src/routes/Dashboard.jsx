@@ -101,17 +101,6 @@ function Dashboard() {
     }
   };
 
-  const handleRefresh = async () => {
-    try {
-      // First reload targets to get latest data
-      await loadTargets();
-      // Then refresh snapshot which will compute stats from targets
-      await refreshSnapshot();
-    } catch {
-      // error state already handled in store
-    }
-  };
-
   return (
     <div className="dashboard">
       <Header />
@@ -153,17 +142,6 @@ function Dashboard() {
                     disabled={busy}
                   />
                   <div className="flex flex-wrap justify-end gap-3">
-                    <button
-                      type="button"
-                      className="btn bg-white text-blue-600 border border-blue-200 hover:bg-blue-50"
-                      onClick={handleRefresh}
-                      disabled={loading || busy}
-                    >
-                      <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 4v6h6M20 20v-6h-6M4 10c0-3.314 2.686-6 6-6h3M20 14c0 3.314-2.686 6-6 6h-3" />
-                      </svg>
-                      Refresh Stats
-                    </button>
                     <button
                       type="submit"
                       className="btn btn-save"
